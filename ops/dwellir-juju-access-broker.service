@@ -1,0 +1,26 @@
+[Unit]
+Description=Dwellir Juju access broker
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=access-broker
+Group=access-broker
+WorkingDirectory=/opt/dwellir-juju-access-broker
+ExecStart=/opt/dwellir-juju-access-broker/.venv/bin/dwellir-juju-access-broker --config /etc/dwellir-juju-access-broker/config.toml serve
+Restart=always
+RestartSec=5
+UMask=0077
+Environment=HOME=/home/access-broker
+PrivateTmp=true
+UMask=0077
+ProtectSystem=full
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/dwellir-juju-access-broker /home/access-broker
+
+[Install]
+WantedBy=multi-user.target

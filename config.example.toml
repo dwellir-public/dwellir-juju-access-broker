@@ -1,0 +1,35 @@
+# Copy to config.toml and adapt absolute paths. Never put API keys or Juju passwords here.
+[server]
+host = "127.0.0.1"
+port = 8765
+database = "/var/lib/dwellir-juju-access-broker/broker.sqlite3"
+# Private JSONL mirror of the SQLite audit log.
+audit_log = "/var/log/dwellir-juju-access-broker/audit.jsonl"
+juju_bin = "/snap/bin/juju"
+resource_url = "http://127.0.0.1:8765/mcp"
+reconcile_seconds = 30
+
+[controllers.example-controller]
+# This JUJU_DATA contains only example-controller, logged in as access-broker.
+juju_data = "/home/access-broker/.local/share/juju/example-controller"
+# Owner-only plaintext password for automatic re-login after Juju session expiry.
+# For production, provision this file from a secret manager.
+password_file = "/var/lib/dwellir-juju-access-broker/secrets/example-controller.password"
+login_user = "access-broker"
+
+[blacklist]
+# Controller models are always blocked even if omitted here.
+names = ["example-controller:admin/controller"]
+uuids = []
+
+[[subjects]]
+name = "example-operator"
+allow_users = ["example-user"]
+deny_users = []
+controllers = ["example-controller"]
+model_patterns = ["example-controller:operator/example-model"]
+roles = ["read"]
+max_ttl_seconds = 300
+allow_forever = false
+
+# Add subjects only after reviewing their controller users, roles and models.

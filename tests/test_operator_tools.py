@@ -1,0 +1,46 @@
+from __future__ import annotations
+
+import io
+import json
+from pathlib import Path
+
+import pytest
+
+from dwellir_juju_access_broker import client
+from dwellir_juju_access_broker.cli import _show_audit
+from dwellir_juju_access_broker.store import Store
+
+
+def test_audit_stream_has_sequence_time_and_details(tmp_path: Path, capsys) -> None:
+    store = Store(tmp_path / "private" / "broker.sqlite3")
+    store.initialize()
+    store.audit("lease_requested", subject="sample", detail={"role": "admin"})
+    _show_audit(store, last=1, follow=False)
+    event = json.loads(capsys.readouterr().out)
+    assert event["sequence"] == 1
+    assert event["event"] == "lease_requested"
+    assert event["detail"] == {"role": "admin"}
+    assert event["timestamp"].endswith("+00:00")
+    mirrored = json.loads(store.audit_log.read_text().splitlines()[0])
+    assert mirrored["sequence"] == event["sequence"]
+    assert mirrored["detail"] == event["detail"]
+    assert mirrored["timestamp"].endswith("+00:00")
+    assert store.audit_log.stat().st_mode & 0o077 == 0
+
+
+def test_client_reads_private_token_and_rejects_plain_remote_http(
+    tmp_path: Path, monkeypatch
+) -> None:
+    token_file = tmp_path / "sample.token"
+    token_file.write_text("secret-token\n")
+    token_file.chmod(0o600)
+    with pytest.raises(ValueError, match="HTTPS"):
+        client.call_tool("http://broker.example/mcp", token_file, "my_leases", {})
+
+    def fake_open(request, timeout):
+        assert request.get_header("Authorization") == "Bearer secret-token"
+        assert json.loads(request.data)["params"]["name"] == "my_leases"
+        return io.BytesIO(json.dumps({"result": {"content": [{"text": "[]"}]}}).encode())
+
+    monkeypatch.setattr(client, "urlopen", fake_open)
+    assert client.call_tool("http://127.0.0.1:8765/mcp", token_file, "my_leases", {}) == []

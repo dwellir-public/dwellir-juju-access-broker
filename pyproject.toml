@@ -4,8 +4,9 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dwellir-juju-access-broker"
-version = "0.1.1"
+version = "0.1.2"
 description = "Policy-gated, expiring Juju model access leases over MCP"
+readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 requires-python = ">=3.12"
@@ -13,6 +14,10 @@ dependencies = [
   "mcp==2.3.0",
   "uvicorn==0.56.0",
 ]
+
+[project.urls]
+Repository = "https://github.com/dwellir-public/dwellir-juju-access-broker"
+Issues = "https://github.com/dwellir-public/dwellir-juju-access-broker/issues"
 
 [project.optional-dependencies]
 dev = ["httpx>=0.27,<1", "pytest>=8.3,<10", "ruff>=0.15,<1"]

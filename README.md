@@ -79,11 +79,13 @@ lease cleanup remains pending and needs monitoring.
 
 ## Use the client
 
-Install the published package from the [v0.1.1 GitHub release](https://github.com/dwellir-public/dwellir-juju-access-broker/releases/tag/v0.1.1):
+Install the published package from PyPI:
 
 ```bash
-uv tool install https://github.com/dwellir-public/dwellir-juju-access-broker/releases/download/v0.1.1/dwellir_juju_access_broker-0.1.1-py3-none-any.whl
+uv tool install dwellir-juju-access-broker==0.1.2
 ```
+
+See [RELEASING.md](RELEASING.md) for the tag-driven PyPI release process.
 
 Run the client from a host that can reach the private endpoint. It reads the
 bearer key from an owner-only file, never a command argument:

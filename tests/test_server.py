@@ -159,7 +159,8 @@ def test_failed_reconciliation_keeps_worker_alive_and_degrades_health(tmp_path: 
     )
     broker = Broker(config, store, EmptyJuju())
 
-    def fail() -> None:
+    def fail(*, full: bool) -> None:
+        assert full is False
         raise RuntimeError("reconcile failed")
 
     broker.reconcile = fail

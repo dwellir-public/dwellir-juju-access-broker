@@ -342,6 +342,32 @@ def test_controller_outage_degrades_health_until_reconciled(setup) -> None:
     assert broker.unhealthy_targets() == 0
 
 
+def test_background_reconcile_rotates_idle_targets_but_checks_active_leases(
+    setup, monkeypatch
+) -> None:
+    broker, _, store = setup
+    request(broker, "active-read-001")
+    for suffix in ("a", "b"):
+        store.put_target(
+            "example-controller",
+            f"idle-{suffix}",
+            f"operator/idle-{suffix}",
+            "example-reader",
+            "none",
+        )
+    checked = []
+    monkeypatch.setattr(broker, "_sync_target", lambda _, uuid, __: checked.append(uuid))
+
+    broker.reconcile(full=False)
+    assert checked == ["model-123", "idle-a"]
+    checked.clear()
+    broker.reconcile(full=False)
+    assert checked == ["model-123", "idle-b"]
+    checked.clear()
+    broker.reconcile()
+    assert set(checked) == {"model-123", "idle-a", "idle-b"}
+
+
 def test_diagnostics_reports_broker_access_and_lease_health(setup) -> None:
     broker, _, _ = setup
     result = broker.diagnostics("example-reader", "example-controller", "operator/example-model")

@@ -42,22 +42,16 @@ def test_juju_admin_downgrades_use_verified_single_step_revokes(
     def fake_run(controller: str, *args: str) -> str:
         nonlocal role
         assert controller == "example-controller"
-        if args[0] == "models":
+        if args[0] == "show-model":
             assert args == (
-                "models",
-                "-c",
-                "example-controller",
-                "--user",
-                "sample",
-                "--uuid",
+                "show-model",
+                "example-controller:operator/example-model",
                 "--format=json",
             )
-            models = (
-                []
-                if role == "none"
-                else [{"name": model.name, "model-uuid": model.uuid, "access": role}]
+            users = {} if role == "none" else {"sample@external": {"access": role}}
+            return json.dumps(
+                {"example-model": {"name": model.name, "model-uuid": model.uuid, "users": users}}
             )
-            return json.dumps({"models": models})
         changes.append((args[0], args[4]))
         if args[0] == "grant":
             role = args[4]
@@ -79,7 +73,7 @@ def test_juju_admin_downgrades_use_verified_single_step_revokes(
         ("admin", "none"),
     ):
         assert role == before
-        client.change_access(model, "sample", before, desired)
+        client.change_access(model, "sample@external", before, desired)
         assert role == desired
     assert changes == [
         ("grant", "admin"),
@@ -110,7 +104,13 @@ def test_model_access_check_rejects_replaced_model(tmp_path: Path, monkeypatch) 
         client,
         "_run",
         lambda *_: json.dumps(
-            {"models": [{"name": model.name, "model-uuid": "replacement", "access": "read"}]}
+            {
+                "example-model": {
+                    "name": model.name,
+                    "model-uuid": "replacement",
+                    "users": {"sample": {"access": "read"}},
+                }
+            }
         ),
     )
     with pytest.raises(JujuError, match="Model identity changed"):

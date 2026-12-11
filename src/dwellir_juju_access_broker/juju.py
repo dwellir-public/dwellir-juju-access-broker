@@ -117,30 +117,27 @@ class JujuClient:
     def current_access(self, model: ModelRef, juju_user: str) -> str:
         """Read a recipient's model role through the controller superuser API.
 
-        `juju users MODEL` connects to that model and requires the broker to
-        have a model grant. The controller's `models --user` view does not.
+        `juju models --user` omits access levels for external users. A controller
+        superuser can inspect grants with `show-model` without a model grant.
         """
         with self.locks[model.controller]:
             raw = self._run(
                 model.controller,
-                "models",
-                "-c",
-                model.controller,
-                "--user",
-                juju_user,
-                "--uuid",
+                "show-model",
+                f"{model.controller}:{model.name}",
                 "--format=json",
             )
         try:
-            entries = json.loads(raw)["models"]
-            if not isinstance(entries, list):
-                raise JujuError("Could not parse Juju model access")
-            matches = [item for item in entries if item.get("name") == model.name]
-            if len(matches) > 1:
+            entries = json.loads(raw)
+            if not isinstance(entries, dict) or len(entries) != 1:
                 raise JujuError("Model was not found uniquely for recipient")
-            if matches and matches[0].get("model-uuid") != model.uuid:
+            entry = next(iter(entries.values()))
+            if entry.get("name") != model.name or entry.get("model-uuid") != model.uuid:
                 raise JujuError("Model identity changed")
-            access = matches[0].get("access", "none") if matches else "none"
+            users = entry["users"]
+            if not isinstance(users, dict):
+                raise JujuError("Could not parse Juju model users")
+            access = users.get(juju_user, {}).get("access", "none")
             if access not in {"none", "read", "write", "admin"}:
                 raise JujuError("Unexpected Juju access level")
             return access

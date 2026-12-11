@@ -79,19 +79,29 @@ lease cleanup remains pending and needs monitoring.
 
 ## Use the client
 
+Install the published package from the [v0.1.1 GitHub release](https://github.com/dwellir-public/dwellir-juju-access-broker/releases/tag/v0.1.1):
+
+```bash
+uv tool install https://github.com/dwellir-public/dwellir-juju-access-broker/releases/download/v0.1.1/dwellir_juju_access_broker-0.1.1-py3-none-any.whl
+```
+
 Run the client from a host that can reach the private endpoint. It reads the
 bearer key from an owner-only file, never a command argument:
 
 ```bash
-CLIENT=.venv/bin/dwellir-juju-access-broker-client
-"$CLIENT" --token-file /private/path/operator.token request \
+CLIENT=dwellir-juju-access-broker-client
+BROKER_URL=https://broker.example.net/mcp
+"$CLIENT" --url "$BROKER_URL" \
+  --token-file /private/path/operator.token diagnose
+"$CLIENT" --url "$BROKER_URL" --token-file /private/path/operator.token request \
   --controller example-controller --recipient-user example-user \
   --model operator/example-model --role read --ttl 3m \
   --reason 'Investigate service issue'
-"$CLIENT" --token-file /private/path/operator.token leases
-"$CLIENT" --token-file /private/path/operator.token diagnose \
+"$CLIENT" --url "$BROKER_URL" --token-file /private/path/operator.token leases
+"$CLIENT" --url "$BROKER_URL" --token-file /private/path/operator.token diagnose \
   --controller example-controller --model operator/example-model
-"$CLIENT" --token-file /private/path/operator.token release --lease-id LEASE_ID
+"$CLIENT" --url "$BROKER_URL" --token-file /private/path/operator.token release \
+  --lease-id LEASE_ID
 ```
 
 Use the returned lease ID to renew or release access. A lease is closed only

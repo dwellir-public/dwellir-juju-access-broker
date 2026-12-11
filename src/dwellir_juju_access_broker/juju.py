@@ -153,17 +153,16 @@ class JujuClient:
             raise PermissionError("Juju user is not registered with controller login access")
 
     def controller_access(self, controller: str, juju_user: str) -> str:
-        """Return a user's enabled controller role from the exact user roster."""
+        """Return an exact user's controller role, including external users."""
         with self.locks[controller]:
-            raw = self._run(controller, "users", "-c", controller, "--format=json")
+            raw = self._run(controller, "show-user", "-c", controller, juju_user, "--format=json")
         try:
-            users = json.loads(raw)
-            if not isinstance(users, list) or not all(isinstance(user, dict) for user in users):
-                raise ValueError("Invalid controller user roster")
-            matches = [user for user in users if user.get("user-name") == juju_user]
-            return matches[0].get("access", "") if len(matches) == 1 else ""
+            user = json.loads(raw)
+            if not isinstance(user, dict):
+                raise ValueError("Invalid controller user record")
+            return user.get("access", "") if user.get("user-name") == juju_user else ""
         except (ValueError, TypeError) as exc:
-            raise JujuError("Could not parse Juju controller users") from exc
+            raise JujuError("Could not parse Juju controller user") from exc
 
     def change_access(self, model: ModelRef, juju_user: str, before: str, desired: str) -> None:
         if self.config.protected_user(model.controller, juju_user):

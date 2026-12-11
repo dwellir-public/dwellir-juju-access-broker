@@ -139,7 +139,7 @@ def test_juju_adapter_never_changes_broker_or_admin_user(tmp_path: Path, monkeyp
                 client.change_access(model, user, before, desired)
 
 
-def test_controller_roster_requires_exact_enabled_login(tmp_path: Path, monkeypatch) -> None:
+def test_controller_user_requires_exact_enabled_login(tmp_path: Path, monkeypatch) -> None:
     config = Config(
         database=tmp_path / "db",
         juju_bin=Path("/snap/bin/juju"),
@@ -153,16 +153,19 @@ def test_controller_roster_requires_exact_enabled_login(tmp_path: Path, monkeypa
         blacklist_uuids=frozenset(),
     )
     client = JujuClient(config)
-    roster = [
-        {"user-name": "second-user", "access": "login"},
-        {"user-name": "sample-operator@external", "access": "login"},
-        {"user-name": "incomplete@external", "access": ""},
-    ]
+    users = {
+        "second-user": {"user-name": "second-user", "access": "login"},
+        "sample-operator@external": {
+            "user-name": "sample-operator@external",
+            "access": "superuser",
+        },
+        "incomplete@external": {"user-name": "incomplete@external", "access": ""},
+    }
 
     def fake_run(controller: str, *args: str) -> str:
         assert controller == "example-controller"
-        assert args == ("users", "-c", "example-controller", "--format=json")
-        return json.dumps(roster)
+        assert args == ("show-user", "-c", "example-controller", args[3], "--format=json")
+        return json.dumps(users.get(args[3], {"user-name": args[3], "access": ""}))
 
     monkeypatch.setattr(client, "_run", fake_run)
     client.require_registered_user("example-controller", "second-user")

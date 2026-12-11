@@ -16,6 +16,9 @@ class JujuError(RuntimeError):
     pass
 
 
+JUJU_COMMAND_TIMEOUT = 20
+
+
 @dataclass(frozen=True)
 class ModelRef:
     controller: str
@@ -61,11 +64,17 @@ class JujuClient:
                 input=input_text,
                 capture_output=True,
                 text=True,
-                timeout=20,
+                timeout=JUJU_COMMAND_TIMEOUT,
                 check=False,
             )
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            raise JujuError(f"Juju command failed for {controller}: {type(exc).__name__}") from exc
+        except subprocess.TimeoutExpired as exc:
+            raise JujuError(
+                f"Juju {args[0]} timed out for {controller} after {JUJU_COMMAND_TIMEOUT}s"
+            ) from exc
+        except OSError as exc:
+            raise JujuError(
+                f"Juju {args[0]} failed for {controller}: {type(exc).__name__}"
+            ) from exc
 
     def _refresh_login(self, controller: str, env: dict[str, str]) -> None:
         client = self.config.controllers[controller]

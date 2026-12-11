@@ -12,10 +12,11 @@ MCP tools: `request_access`, `renew_access`, `release_access`, `my_leases`, and
 2. The broker checks that the recipient exists and has controller login access.
    It resolves the exact model UUID and checks the deny list.
 3. It records a lease, changes the model grant with Juju, and verifies the new
-   role through the controller's `juju models --user` view.
-4. A single worker reconciles grants every `reconcile_seconds` seconds. It
-   revokes access after the final lease expires or is released. An out-of-band
-   grant change is treated as a conflict and is not overwritten.
+   role with `juju show-model`.
+4. A single worker reconciles open leases every `reconcile_seconds` seconds
+   and checks one idle target per sweep for out-of-band changes. It revokes
+   access after the final lease expires or is released. An out-of-band grant
+   change is treated as a conflict and is not overwritten.
 
 Juju controller `superuser` is sufficient; the broker does not need its own
 grant on target models. The controller model, the broker's own user, Juju
@@ -82,7 +83,7 @@ lease cleanup remains pending and needs monitoring.
 Install the published package from PyPI:
 
 ```bash
-uv tool install dwellir-juju-access-broker==0.1.2
+uv tool install dwellir-juju-access-broker==0.1.3
 ```
 
 See [RELEASING.md](RELEASING.md) for the tag-driven PyPI release process.
@@ -119,6 +120,11 @@ SQLite. It mirrors audit events to a private JSONL logfile. Back up the
 database, forward audit events to independent storage, and monitor `/healthz`.
 The endpoint returns 503 when grants need reconciliation or the sweep fails.
 Run only one service process per database and Juju client directory.
+If Juju times out during a grant or release, the lease remains `requested` or
+`release_pending`; do not treat it as verified. The worker retries while the
+controller is unavailable. Use `my_leases`, `diagnostics`, and the audit log
+to confirm `grant_verified` or `release_verified`. A timeout audit now names
+the Juju command that stalled.
 
 ```bash
 .venv/bin/dwellir-juju-access-broker --config config.toml audit --last 20 --follow

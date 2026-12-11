@@ -28,6 +28,7 @@ class Broker:
         self.store = store
         self.juju = juju
         self.lock = threading.RLock()
+        self._idle_cursor = 0
 
     def request(
         self,
@@ -216,9 +217,26 @@ class Broker:
     def list_leases(self, subject: str) -> list[dict[str, Any]]:
         return self.store.leases_for_subject(subject)
 
-    def reconcile(self) -> None:
+    def _reconcile_targets(self, full: bool) -> list[Any]:
+        targets = self.store.all_targets()
+        if full:
+            return targets
+        urgent, idle = [], []
+        for target in targets:
+            leases = self.store.leases_for_target(
+                target["controller"], target["model_uuid"], target["juju_user"]
+            )
+            (urgent if leases or target["expected_role"] != "none" else idle).append(target)
+        if idle:
+            urgent.append(idle[self._idle_cursor % len(idle)])
+            self._idle_cursor += 1
+        return urgent
+
+    def reconcile(self, *, full: bool = True) -> None:
         with self.lock:
-            for target in self.store.all_targets():
+            targets = self._reconcile_targets(full)
+        for target in targets:
+            with self.lock:
                 try:
                     self._sync_target(
                         target["controller"], target["model_uuid"], target["juju_user"]

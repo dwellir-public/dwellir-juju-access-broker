@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from dwellir_juju_access_broker.config import Config, ControllerConfig, SubjectPolicy
-from dwellir_juju_access_broker.juju import JujuClient
+from dwellir_juju_access_broker.juju import JujuClient, JujuError
 
 
 @pytest.mark.parametrize(
@@ -70,3 +70,25 @@ def test_expired_cookie_uses_private_password_file_and_retries(
     )
     assert calls[1][2] == "lab-secret\n"
     assert calls[2][2] is None
+
+
+def test_timeout_names_the_juju_command(tmp_path: Path, monkeypatch) -> None:
+    config = Config(
+        database=tmp_path / "db",
+        juju_bin=Path("/snap/bin/juju"),
+        host="127.0.0.1",
+        port=8765,
+        resource_url="http://127.0.0.1:8765/mcp",
+        reconcile_seconds=30,
+        controllers={"tor": ControllerConfig("tor", tmp_path)},
+        subjects={},
+        blacklist_names=(),
+        blacklist_uuids=frozenset(),
+    )
+
+    def timeout(*_args, **_kwargs):
+        raise subprocess.TimeoutExpired(["juju", "show-model"], 20)
+
+    monkeypatch.setattr(subprocess, "run", timeout)
+    with pytest.raises(JujuError, match="Juju show-model timed out for tor after 20s"):
+        JujuClient(config)._execute("tor", {}, "show-model", "tor:owner/model")

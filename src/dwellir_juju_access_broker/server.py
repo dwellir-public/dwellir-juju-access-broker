@@ -64,7 +64,7 @@ def create_app(config: Config, store: Store, broker: Broker):
             nonlocal sweep_failed
             while True:
                 try:
-                    await asyncio.to_thread(broker.reconcile)
+                    await asyncio.to_thread(broker.reconcile, full=False)
                     sweep_failed = False
                 except Exception:
                     sweep_failed = True

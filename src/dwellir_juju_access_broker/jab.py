@@ -124,23 +124,44 @@ def _parser() -> argparse.ArgumentParser:
         request.add_argument("--controller")
         request.add_argument("--recipient-user")
         request.add_argument("--request-id")
-    commands.add_parser("leases")
+        request.add_argument("--utc", action="store_true", help="Display expiry in UTC")
+    leases = commands.add_parser("leases")
+    lease_display = leases.add_mutually_exclusive_group()
+    lease_display.add_argument("--utc", action="store_true", help="Display times in UTC")
+    lease_display.add_argument("--raw", action="store_true", help="Keep MCP epoch timestamps")
     renew = commands.add_parser("renew")
     renew.add_argument("lease_id")
     renew.add_argument("ttl")
+    renew.add_argument("--utc", action="store_true", help="Display expiry in UTC")
     release = commands.add_parser("release")
     release.add_argument("lease_id")
+    release.add_argument("--utc", action="store_true", help="Display expiry in UTC")
     diagnose = commands.add_parser("diagnose")
     diagnose.add_argument("model", nargs="?")
     diagnose.add_argument("--controller")
     return parser
 
 
-def _show_lease(result: object, expected_state: str) -> None:
+def _time_text(value: object, utc: bool) -> str:
+    """Render a UTC epoch as an offset-aware local or UTC time."""
+    if value is None:
+        return "never"
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError("Broker returned an invalid timestamp")
+    try:
+        instant = datetime.fromtimestamp(value, UTC)
+    except (OSError, OverflowError, ValueError) as exc:
+        raise ValueError("Broker returned an invalid timestamp") from exc
+    shown = instant if utc else instant.astimezone()
+    return f"{shown.isoformat(timespec='seconds')} ({shown.tzname()})"
+
+
+def _show_lease(result: object, expected_state: str, utc: bool) -> None:
     if not isinstance(result, dict):
         raise ValueError("Broker returned an invalid lease")
-    expires = result.get("expires_at")
-    expiry = "forever" if expires is None else datetime.fromtimestamp(expires, UTC).isoformat()
+    expiry = (
+        "forever" if result.get("expires_at") is None else _time_text(result["expires_at"], utc)
+    )
     print(
         f"{result['state']}: {result['role']} for {result['juju_user']} on "
         f"{result['controller']}:{result['model_name']} until {expiry}"
@@ -150,6 +171,27 @@ def _show_lease(result: object, expected_state: str) -> None:
         raise SystemExit(
             "Lease is not in the expected state; check 'jab leases' before using access"
         )
+
+
+def _show_leases(result: object, utc: bool, raw: bool) -> None:
+    """Show readable dates for people while preserving the original MCP JSON on request."""
+    if not isinstance(result, list) or not all(isinstance(item, dict) for item in result):
+        raise ValueError("Broker returned an invalid lease list")
+    if raw:
+        print(json.dumps(result, indent=2))
+        return
+    displayed = []
+    for item in result:
+        if "issued_at" not in item:
+            raise ValueError("Broker returned a lease without issued_at")
+        displayed.append(
+            {
+                **item,
+                "issued_at": _time_text(item["issued_at"], utc),
+                "expires_at": _time_text(item.get("expires_at"), utc),
+            }
+        )
+    print(json.dumps(displayed, indent=2))
 
 
 def main() -> None:
@@ -176,14 +218,16 @@ def main() -> None:
                     "reason": args.reason,
                 },
             )
-            _show_lease(result, "active")
+            _show_lease(result, "active", args.utc)
         elif args.command in {"renew", "release"}:
             tool = "renew_access" if args.command == "renew" else "release_access"
             arguments = {"lease_id": args.lease_id}
             if args.command == "renew":
                 arguments["ttl"] = args.ttl
             expected = "active" if args.command == "renew" else "closed"
-            _show_lease(call_tool(config.url, config.token_file, tool, arguments), expected)
+            _show_lease(
+                call_tool(config.url, config.token_file, tool, arguments), expected, args.utc
+            )
         else:
             arguments = {}
             if args.command == "diagnose":
@@ -193,7 +237,11 @@ def main() -> None:
                     arguments["model"] = model
                 arguments["controller"] = controller
             tool = "my_leases" if args.command == "leases" else "diagnostics"
-            print(json.dumps(call_tool(config.url, config.token_file, tool, arguments), indent=2))
+            result = call_tool(config.url, config.token_file, tool, arguments)
+            if args.command == "leases":
+                _show_leases(result, args.utc, args.raw)
+            else:
+                print(json.dumps(result, indent=2))
     except (OSError, PermissionError, ValueError, RuntimeError) as exc:
         raise SystemExit(str(exc)) from exc
 

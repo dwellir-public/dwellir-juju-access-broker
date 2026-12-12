@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -27,7 +28,9 @@ def lease(state: str = "active") -> dict:
         "juju_user": "alice@external",
         "controller": "frej",
         "model_name": "owner/example",
+        "issued_at": 1_799_999_900,
         "expires_at": 1_800_000_000,
+        "reason": "check something",
         "lease_id": "lease-123",
     }
 
@@ -159,3 +162,38 @@ def test_explicit_options_override_environment(
     monkeypatch.setenv("JAB_RECIPIENT_USER", "old@external")
     assert jab._target("frej:owner/example", None, config) == ("frej", "owner/example")
     assert jab._recipient("alice@external", config) == "alice@external"
+
+
+def test_leases_show_local_offset_by_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = config_file(tmp_path)
+    monkeypatch.setattr(jab, "call_tool", lambda *_: [lease()])
+    monkeypatch.setattr(sys, "argv", ["jab", "--config", str(path), "leases"])
+    jab.main()
+    shown = json.loads(capsys.readouterr().out)[0]
+    assert shown["issued_at"].startswith("2027-")
+    assert shown["issued_at"].endswith(")")
+    assert "+" in shown["issued_at"] or "-" in shown["issued_at"][10:]
+    assert isinstance(shown["expires_at"], str)
+
+
+def test_leases_utc_and_raw_options(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = config_file(tmp_path)
+    monkeypatch.setattr(jab, "call_tool", lambda *_: [lease()])
+    monkeypatch.setattr(sys, "argv", ["jab", "--config", str(path), "leases", "--utc"])
+    jab.main()
+    shown = json.loads(capsys.readouterr().out)[0]
+    assert shown["issued_at"].endswith("+00:00 (UTC)")
+    assert shown["expires_at"].endswith("+00:00 (UTC)")
+    monkeypatch.setattr(sys, "argv", ["jab", "--config", str(path), "leases", "--raw"])
+    jab.main()
+    assert json.loads(capsys.readouterr().out)[0] == lease()
+
+
+def test_timestamp_display_and_forever_lease() -> None:
+    assert jab._time_text(None, utc=True) == "never"
+    assert jab._time_text(0, utc=True) == "1970-01-01T00:00:00+00:00 (UTC)"
+    assert jab._time_text(1796949297.5510557, utc=True) == "2026-12-11T00:34:57+00:00 (UTC)"

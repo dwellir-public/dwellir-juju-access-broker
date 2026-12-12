@@ -89,7 +89,7 @@ over HTTPS. `jab` does not run Juju commands or read Juju client files.
 Install Python 3.12 and the package:
 
 ```bash
-uv tool install dwellir-juju-access-broker==0.1.6
+uv tool install dwellir-juju-access-broker==0.1.7
 ```
 
 An administrator must first issue a broker key for your policy subject. Save it
@@ -114,6 +114,8 @@ jab r 'frej:owner/model' 1h -r 'check something'
 JUJU_CONTROLLER=frej JUJU_MODEL=owner/model JAB_RECIPIENT_USER=operator@external \
   jab r --ttl 1h -r 'check something'
 jab leases
+jab leases --utc
+jab leases --raw
 jab renew LEASE_ID 1h
 jab release LEASE_ID
 ```
@@ -131,6 +133,13 @@ Pass `--config PATH` before the command to
 use another config file. A grant is usable only when `jab` reports `active`;
 `requested` means the broker is still trying to verify it. Lease expiry is
 checked on the broker's next reconciliation sweep.
+
+`jab leases` displays `issued_at` and `expires_at` as local times with their
+UTC offset and timezone name, for example `2026-12-11T01:34:57+01:00 (CET)`.
+Use `--utc` for UTC times or `--raw` for the original MCP JSON with Unix epoch
+seconds. Request, renew, and release also accept `--utc` for their expiry line.
+The broker stores and returns epoch timestamps; `jab` converts them only for
+display.
 
 See [RELEASING.md](RELEASING.md) for the tag-driven PyPI release process.
 

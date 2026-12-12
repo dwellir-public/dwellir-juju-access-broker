@@ -1,7 +1,7 @@
 # Releasing the Python package
 
-The distribution name is `dwellir-juju-access-broker`; it contains both the
-server and `dwellir-juju-access-broker-client`. The PyPI project belongs to
+The distribution name is `dwellir-juju-access-broker`; it contains the server,
+`jab`, and `dwellir-juju-access-broker-client`. The PyPI project belongs to
 the `juju-contrib` organization.
 
 1. Bump `project.version` in `pyproject.toml` and `__version__` in `src/`, then
@@ -11,7 +11,8 @@ the `juju-contrib` organization.
    package metadata, runs tests, builds the wheel and source archive, and
    uploads both to PyPI.
 3. Check the workflow result and the PyPI release. Install the exact version
-   in a clean Python 3.12 environment and run the client `--help` command.
+   in a clean Python 3.12 environment and run `jab --help` and the full client
+   `--help` command.
 
 The publish job uses the `pypi` GitHub environment and its `PYPI_API_TOKEN`
 secret. The token must be scoped to this PyPI project. Rotate it in PyPI and

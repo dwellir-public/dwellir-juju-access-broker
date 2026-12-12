@@ -1,0 +1,12 @@
+# Local defaults for the jab command. Save as ~/.config/jab/config.toml (mode 0600).
+# Keep the bearer value in the separate owner-only token file.
+[broker]
+url = "https://broker.example.net/mcp"
+token_file = "~/.config/jab/token"
+
+[defaults]
+# Optional: omit to use the controller selected by the local Juju client.
+# controller = "example-controller"
+# Optional: omit to use the Juju user logged in to the selected controller.
+# recipient_user = "operator@external"
+ttl = "5m"

@@ -193,6 +193,10 @@ contains the full event record, including operator reasons and errors. The
 while a related local Alloy collector is running. When enabled, only the audit
 directory and JSONL file become locally readable (0755/0644). The SQLite
 database, keys, controller passwords, and Juju clients remain private.
+`grant_verified` records the controller, model, recipient, effective and
+requested roles, reason, and expiry for new grants. `lease_denied` records both
+the denial cause and the requester's original reason. Older audit entries keep
+their original fields; no history is rewritten.
 The MCP `my_leases` tool defaults to open leases and permits at most ten recent
 closures; the full lease history stays in the private SQLite database for
 server administrators.

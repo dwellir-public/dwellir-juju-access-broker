@@ -81,9 +81,9 @@ lease cleanup remains pending and needs monitoring.
 ## Use `jab` from the command line
 
 The PyPI package installs `jab` and the existing
-`dwellir-juju-access-broker-client`. Operators can run either beside their Juju
-client; both call the broker's private MCP endpoint over HTTPS. No local MCP
-server is needed. Install Python 3.12 and the package:
+`dwellir-juju-access-broker-client`. Both call the broker's private MCP endpoint
+over HTTPS. `jab` does not run Juju commands or read Juju client files.
+Install Python 3.12 and the package:
 
 ```bash
 uv tool install dwellir-juju-access-broker==0.1.5
@@ -101,23 +101,30 @@ token_file = "~/.config/jab/token"
 [defaults]
 ttl = "5m"
 # controller = "frej"
-# recipient_user = "operator@external"
+recipient_user = "operator@external"
 ```
 
 ```bash
 chmod 600 ~/.config/jab/config.toml ~/.config/jab/token
 jab r 'frej:owner/model' 1h -r 'check something'
+# Or use environment defaults:
+JUJU_CONTROLLER=frej JUJU_MODEL=owner/model JAB_RECIPIENT_USER=operator@external \
+  jab r --ttl 1h -r 'check something'
 jab leases
 jab renew LEASE_ID 1h
 jab release LEASE_ID
 ```
 
 `r`, `w`, and `a` mean `read`, `write`, and `admin`; the full words also work.
-For `owner/model` without a controller, `jab` uses the configured default or
-the current `juju whoami` controller. Unless `recipient_user` is configured or
-passed with `--recipient-user`, it uses the user logged in to that controller
-according to `juju show-user -c`. The broker still checks its own policy and
-the recipient's controller login. Pass `--config PATH` before the command to
+For `owner/model` without a controller, set `controller` in the config or pass
+`--controller`; `JUJU_CONTROLLER` also works. Omit the model argument when
+`JUJU_MODEL` is set to an exact `owner/model` or `controller:owner/model`.
+Set `recipient_user` in the config, `JAB_RECIPIENT_USER` in the environment,
+or pass `--recipient-user`. `JAB_TTL` can override the config duration.
+Command options take precedence over environment, then config. No client-side
+Juju login is needed; the broker checks its policy and the recipient's
+controller login.
+Pass `--config PATH` before the command to
 use another config file. A grant is usable only when `jab` reports `active`;
 `requested` means the broker is still trying to verify it. Lease expiry is
 checked on the broker's next reconciliation sweep.

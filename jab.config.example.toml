@@ -5,8 +5,8 @@ url = "https://broker.example.net/mcp"
 token_file = "~/.config/jab/token"
 
 [defaults]
-# Optional: omit to use the controller selected by the local Juju client.
+# Optional when the model argument includes controller:owner/model or JUJU_CONTROLLER is set.
 # controller = "example-controller"
-# Optional: omit to use the Juju user logged in to the selected controller.
-# recipient_user = "operator@external"
+# Required unless JAB_RECIPIENT_USER or --recipient-user is set.
+recipient_user = "operator@external"
 ttl = "5m"

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
-from subprocess import CompletedProcess
 
 import pytest
 
@@ -44,28 +43,23 @@ def test_local_config_requires_owner_only_file(tmp_path: Path) -> None:
         jab.load_local_config(path)
 
 
-def test_short_request_uses_current_juju_login_and_local_defaults(
+def test_short_request_uses_local_defaults(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    path = config_file(tmp_path, defaults='ttl = "1h"\n')
-    juju_calls = []
+    path = config_file(
+        tmp_path, defaults='controller = "frej"\nrecipient_user = "alice@external"\nttl = "1h"\n'
+    )
     broker_calls = []
-
-    def juju(*args: str) -> dict:
-        juju_calls.append(args)
-        return {"controller": "frej"} if args[0] == "whoami" else {"user-name": "alice@external"}
 
     def broker(url: str, token_file: Path, tool: str, arguments: dict) -> dict:
         broker_calls.append((url, token_file, tool, arguments))
         return lease()
 
-    monkeypatch.setattr(jab, "_juju_json", juju)
     monkeypatch.setattr(jab, "call_tool", broker)
     monkeypatch.setattr(
         sys, "argv", ["jab", "--config", str(path), "r", "owner/example", "-r", "check something"]
     )
     jab.main()
-    assert juju_calls == [("whoami",), ("show-user", "-c", "frej")]
     assert broker_calls[0][2] == "request_access"
     assert broker_calls[0][3]["role"] == "read"
     assert broker_calls[0][3]["ttl"] == "1h"
@@ -74,12 +68,11 @@ def test_short_request_uses_current_juju_login_and_local_defaults(
     assert "lease-123" in capsys.readouterr().out
 
 
-def test_explicit_target_and_recipient_skip_juju_lookup(
+def test_explicit_target_and_recipient_need_no_local_juju(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     path = config_file(tmp_path)
     calls = []
-    monkeypatch.setattr(jab, "_juju_json", lambda *_: pytest.fail("Juju lookup was unnecessary"))
     monkeypatch.setattr(
         jab, "call_tool", lambda *args: calls.append(args) or {**lease(), "role": "write"}
     )
@@ -126,14 +119,43 @@ def test_controller_mismatch_is_rejected_before_broker_call(tmp_path: Path) -> N
         jab._target("frej:owner/example", "tor", config)
 
 
-def test_juju_login_lookup_uses_supported_flags(monkeypatch: pytest.MonkeyPatch) -> None:
-    commands = []
+def test_missing_local_defaults_fail_before_broker_call(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("JUJU_MODEL", "JUJU_CONTROLLER", "JAB_RECIPIENT_USER"):
+        monkeypatch.delenv(name, raising=False)
+    config = jab.load_local_config(config_file(tmp_path))
+    with pytest.raises(ValueError, match="controller is required"):
+        jab._target("owner/example", None, config)
+    with pytest.raises(ValueError, match="recipient user is required"):
+        jab._recipient(None, config)
 
-    def run(command: list[str], **_kwargs: object) -> CompletedProcess[str]:
-        commands.append(command)
-        return CompletedProcess(command, 0, '{"user-name":"alice@external"}', "")
 
-    monkeypatch.setattr(jab.shutil, "which", lambda _: "/usr/bin/juju")
-    monkeypatch.setattr(jab.subprocess, "run", run)
-    assert jab._juju_json("show-user", "-c", "frej")["user-name"] == "alice@external"
-    assert commands == [["/usr/bin/juju", "show-user", "-c", "frej", "--format=json"]]
+def test_environment_supplies_model_controller_user_and_ttl(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = config_file(tmp_path, defaults='controller = "tor"\nrecipient_user = "old@external"\n')
+    monkeypatch.setenv("JUJU_MODEL", "owner/example")
+    monkeypatch.setenv("JUJU_CONTROLLER", "frej")
+    monkeypatch.setenv("JAB_RECIPIENT_USER", "alice@external")
+    monkeypatch.setenv("JAB_TTL", "1h")
+    calls = []
+    monkeypatch.setattr(jab, "call_tool", lambda *args: calls.append(args) or lease())
+    monkeypatch.setattr(sys, "argv", ["jab", "--config", str(path), "r", "-r", "check"])
+    jab.main()
+    arguments = calls[0][3]
+    assert arguments["controller"] == "frej"
+    assert arguments["model"] == "owner/example"
+    assert arguments["recipient_user"] == "alice@external"
+    assert arguments["ttl"] == "1h"
+
+
+def test_explicit_options_override_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = jab.load_local_config(config_file(tmp_path))
+    monkeypatch.setenv("JUJU_MODEL", "tor:owner/other")
+    monkeypatch.setenv("JUJU_CONTROLLER", "tor")
+    monkeypatch.setenv("JAB_RECIPIENT_USER", "old@external")
+    assert jab._target("frej:owner/example", None, config) == ("frej", "owner/example")
+    assert jab._recipient("alice@external", config) == "alice@external"

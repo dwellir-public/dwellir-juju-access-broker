@@ -5,9 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import shutil
 import stat
-import subprocess
 import tomllib
 import uuid
 from dataclasses import dataclass
@@ -83,61 +81,33 @@ def load_local_config(path: Path) -> LocalConfig:
     return LocalConfig(url, token_file, controller, recipient_user, ttl)
 
 
-def _juju_json(*args: str) -> dict:
-    """Ask the local Juju client for its selected controller or login."""
-    juju_bin = shutil.which("juju")
-    if juju_bin is None:
-        raise ValueError("Juju CLI is required to infer the controller or recipient")
-    command = [juju_bin, *args, "--format=json"]
-    if args[0] == "whoami":
-        command.append("--no-browser-login")
-    try:
-        result = subprocess.run(  # noqa: S603 - fixed CLI operations, no shell
-            command,
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            timeout=15,
-            check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        raise ValueError("Could not read the local Juju login") from exc
-    if result.returncode:
-        raise ValueError(
-            "Could not read the local Juju login; set controller and recipient explicitly"
-        )
-    try:
-        value = json.loads(result.stdout)
-    except json.JSONDecodeError as exc:
-        raise ValueError("Local Juju returned invalid JSON") from exc
-    if not isinstance(value, dict):
-        raise ValueError("Local Juju returned invalid login details")
-    return value
-
-
-def _target(value: str, explicit_controller: str | None, config: LocalConfig) -> tuple[str, str]:
+def _target(
+    value: str | None, explicit_controller: str | None, config: LocalConfig
+) -> tuple[str, str]:
+    value = value or os.environ.get("JUJU_MODEL")
+    if not value:
+        raise ValueError("A model is required; pass owner/model or set JUJU_MODEL")
     if ":" in value:
         controller, model = value.split(":", 1)
         if explicit_controller and explicit_controller != controller:
             raise ValueError("--controller conflicts with the model's controller")
     else:
         model = value
-        controller = (
-            explicit_controller or config.controller or _juju_json("whoami").get("controller")
-        )
+        controller = explicit_controller or os.environ.get("JUJU_CONTROLLER") or config.controller
     if not isinstance(controller, str) or not CONTROLLER.fullmatch(controller):
-        raise ValueError("A controller is required; use controller:owner/model")
+        raise ValueError("A controller is required; use controller:owner/model or set a default")
     if not MODEL.fullmatch(model):
         raise ValueError("Use an exact owner/model name")
     return controller, model
 
 
-def _recipient(controller: str, explicit_user: str | None, config: LocalConfig) -> str:
-    user = explicit_user or config.recipient_user
-    if user is None:
-        user = _juju_json("show-user", "-c", controller).get("user-name")
+def _recipient(explicit_user: str | None, config: LocalConfig) -> str:
+    user = explicit_user or os.environ.get("JAB_RECIPIENT_USER") or config.recipient_user
     if not isinstance(user, str) or not JUJU_USER.fullmatch(user):
-        raise ValueError("A Juju recipient user is required")
+        raise ValueError(
+            "A recipient user is required; set recipient_user, JAB_RECIPIENT_USER, "
+            "or --recipient-user"
+        )
     return user
 
 
@@ -147,8 +117,9 @@ def _parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True)
     for role, alias in (("read", "r"), ("write", "w"), ("admin", "a")):
         request = commands.add_parser(role, aliases=[alias])
-        request.add_argument("model", help="controller:owner/model, or owner/model with a default")
+        request.add_argument("model", nargs="?", help="controller:owner/model or owner/model")
         request.add_argument("ttl", nargs="?", help="Duration such as 5m or 1h")
+        request.add_argument("--ttl", dest="ttl_option", help="Duration when using JUJU_MODEL")
         request.add_argument("-r", "--reason", required=True)
         request.add_argument("--controller")
         request.add_argument("--recipient-user")
@@ -187,8 +158,8 @@ def main() -> None:
         config = load_local_config(args.config.expanduser())
         if args.command in ROLES:
             controller, model = _target(args.model, args.controller, config)
-            user = _recipient(controller, args.recipient_user, config)
-            ttl = args.ttl or config.ttl
+            user = _recipient(args.recipient_user, config)
+            ttl = args.ttl_option or args.ttl or os.environ.get("JAB_TTL") or config.ttl
             if parse_ttl(ttl) is None:
                 raise ValueError("A finite duration is required")
             result = call_tool(

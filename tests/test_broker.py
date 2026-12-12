@@ -100,6 +100,17 @@ def test_read_write_overlap_downgrades_on_release(setup) -> None:
     read = request(broker, "read-0001")
     assert read["state"] == "active"
     assert juju.roles["example-reader"] == "read"
+    verified = next(event for event in store.audit_after(0) if event["event"] == "grant_verified")
+    assert verified["detail"] == {
+        "controller": "example-controller",
+        "model_uuid": "model-123",
+        "model_name": "operator/example-model",
+        "juju_user": "example-reader",
+        "requested_role": "read",
+        "role": "read",
+        "reason": "isolated test",
+        "expires_at": read["expires_at"],
+    }
     write = request(broker, "write-001", "write")
     assert juju.roles["example-reader"] == "write"
     assert (
@@ -156,10 +167,13 @@ def test_request_id_cannot_be_reused_for_another_recipient(setup) -> None:
 
 
 def test_recipient_outside_explicit_allow_list_is_denied(setup) -> None:
-    broker, juju, _ = setup
+    broker, juju, store = setup
     with pytest.raises(PermissionError, match="outside requester policy"):
         request(broker, "other-user-001", juju_user="third-user")
     assert juju.roles == {}
+    denied = next(event for event in store.audit_after(0) if event["event"] == "lease_denied")
+    assert denied["detail"]["request_reason"] == "isolated test"
+    assert "outside requester policy" in denied["detail"]["reason"]
 
 
 @pytest.mark.parametrize(

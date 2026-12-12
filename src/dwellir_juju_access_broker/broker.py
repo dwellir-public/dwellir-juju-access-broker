@@ -152,6 +152,7 @@ class Broker:
                         "juju_user": juju_user,
                         "role": role,
                         "reason": str(exc)[:300],
+                        "request_reason": reason.strip(),
                     },
                 )
                 raise
@@ -436,7 +437,16 @@ class Broker:
                     subject=lease["subject"],
                     key_id=lease["key_id"],
                     lease_id=lease["lease_id"],
-                    detail={"role": desired},
+                    detail={
+                        "controller": controller,
+                        "model_uuid": model_uuid,
+                        "model_name": lease["model_name"],
+                        "juju_user": juju_user,
+                        "requested_role": lease["role"],
+                        "role": desired,
+                        "reason": lease["reason"],
+                        "expires_at": lease["expires_at"],
+                    },
                 )
             elif lease["state"] == "release_pending":
                 self.store.set_lease_state(lease["lease_id"], "closed")

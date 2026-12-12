@@ -86,7 +86,7 @@ def _show_keys(store: Store, limit: int) -> None:
 def main() -> None:
     args = _parser().parse_args()
     config = load_config(args.config)
-    store = Store(config.database, config.audit_log)
+    store = Store(config.database, config.audit_log, audit_public_read=config.audit_public_read)
     store.initialize()
     if args.command == "serve":
         for model in config.missing_controller_denies:

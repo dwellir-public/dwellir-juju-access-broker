@@ -184,6 +184,15 @@ an operator revokes it manually.
 The broker stores keys, leases, target state, and an append-only audit table in
 SQLite. It mirrors audit events to a private JSONL logfile. Back up the
 database, forward audit events to independent storage, and monitor `/healthz`.
+
+`GET /metrics` on the loopback listener exposes durable lease, target, and audit
+event counts plus the latest audit timestamp in Prometheus format. It has no
+subjects, model names, reasons, keys, or lease IDs as labels. The audit JSONL
+contains the full event record, including operator reasons and errors. The
+`server.audit_public_read` option defaults to `false`; the charm sets it only
+while a related local Alloy collector is running. When enabled, only the audit
+directory and JSONL file become locally readable (0755/0644). The SQLite
+database, keys, controller passwords, and Juju clients remain private.
 The MCP `my_leases` tool defaults to open leases and permits at most ten recent
 closures; the full lease history stays in the private SQLite database for
 server administrators.

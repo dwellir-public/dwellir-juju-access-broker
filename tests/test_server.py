@@ -64,6 +64,9 @@ def test_mcp_requires_a_valid_bearer_key(tmp_path: Path) -> None:
     }
     headers = {"Accept": "application/json, text/event-stream"}
     with TestClient(app, base_url="http://127.0.0.1:8765") as client:
+        metrics = client.get("/metrics")
+        assert metrics.status_code == 200
+        assert "juju_access_broker_up 1" in metrics.text
         assert client.post("/mcp", json=message, headers=headers).status_code == 401
         headers["Authorization"] = f"Bearer {token}"
         response = client.post("/mcp", json=message, headers=headers)

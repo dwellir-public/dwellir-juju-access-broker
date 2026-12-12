@@ -31,7 +31,8 @@ def _parser() -> argparse.ArgumentParser:
     renew.add_argument("--ttl", required=True)
     release = commands.add_parser("release")
     release.add_argument("--lease-id", required=True)
-    commands.add_parser("leases")
+    leases = commands.add_parser("leases")
+    leases.add_argument("--recent-closed", type=int, default=0, metavar="N")
     diagnose = commands.add_parser("diagnose")
     diagnose.add_argument("--controller")
     diagnose.add_argument("--model")
@@ -124,7 +125,7 @@ def main() -> None:
         arguments = {"controller": args.controller, "model": args.model}
     else:
         name = "my_leases"
-        arguments = {}
+        arguments = {"recent_closed": args.recent_closed} if args.recent_closed else {}
     try:
         print(json.dumps(call_tool(args.url, args.token_file, name, arguments), indent=2))
     except (OSError, PermissionError, ValueError, RuntimeError) as exc:

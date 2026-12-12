@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -9,6 +10,26 @@ import pytest
 from dwellir_juju_access_broker import client
 from dwellir_juju_access_broker.cli import _show_audit
 from dwellir_juju_access_broker.store import Store
+
+
+def test_full_client_requests_only_a_bounded_closed_history(monkeypatch, capsys) -> None:
+    calls = []
+    monkeypatch.setattr(client, "call_tool", lambda *args: calls.append(args) or [])
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "dwellir-juju-access-broker-client",
+            "--token-file",
+            "/private/key",
+            "leases",
+            "--recent-closed",
+            "3",
+        ],
+    )
+    client.main()
+    assert calls[0][2:] == ("my_leases", {"recent_closed": 3})
+    assert capsys.readouterr().out.strip() == "[]"
 
 
 def test_audit_stream_has_sequence_time_and_details(tmp_path: Path, capsys) -> None:

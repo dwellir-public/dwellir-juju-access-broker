@@ -214,8 +214,10 @@ class Broker:
                 )
             return self._summary(self.store.get_lease(lease_id))
 
-    def list_leases(self, subject: str) -> list[dict[str, Any]]:
-        return self.store.leases_for_subject(subject)
+    def list_leases(self, subject: str, recent_closed: int = 0) -> list[dict[str, Any]]:
+        if type(recent_closed) is not int or not 0 <= recent_closed <= 10:
+            raise ValueError("recent_closed must be between 0 and 10")
+        return self.store.leases_for_subject(subject, recent_closed)
 
     def _reconcile_targets(self, full: bool) -> list[Any]:
         targets = self.store.all_targets()

@@ -129,6 +129,7 @@ def _parser() -> argparse.ArgumentParser:
     lease_display = leases.add_mutually_exclusive_group()
     lease_display.add_argument("--utc", action="store_true", help="Display times in UTC")
     lease_display.add_argument("--raw", action="store_true", help="Keep MCP epoch timestamps")
+    leases.add_argument("--recent-closed", type=int, default=0, metavar="N")
     renew = commands.add_parser("renew")
     renew.add_argument("lease_id")
     renew.add_argument("ttl")
@@ -184,13 +185,16 @@ def _show_leases(result: object, utc: bool, raw: bool) -> None:
     for item in result:
         if "issued_at" not in item:
             raise ValueError("Broker returned a lease without issued_at")
-        displayed.append(
-            {
-                **item,
-                "issued_at": _time_text(item["issued_at"], utc),
-                "expires_at": _time_text(item.get("expires_at"), utc),
-            }
-        )
+        row = {
+            **item,
+            "issued_at": _time_text(item["issued_at"], utc),
+            "expires_at": _time_text(item.get("expires_at"), utc),
+        }
+        if "closed_at" in row:
+            row["closed_at"] = (
+                "unknown" if row["closed_at"] is None else _time_text(row["closed_at"], utc)
+            )
+        displayed.append(row)
     print(json.dumps(displayed, indent=2))
 
 
@@ -236,6 +240,8 @@ def main() -> None:
                     controller, model = _target(args.model, controller, config)
                     arguments["model"] = model
                 arguments["controller"] = controller
+            elif args.recent_closed:
+                arguments["recent_closed"] = args.recent_closed
             tool = "my_leases" if args.command == "leases" else "diagnostics"
             result = call_tool(config.url, config.token_file, tool, arguments)
             if args.command == "leases":

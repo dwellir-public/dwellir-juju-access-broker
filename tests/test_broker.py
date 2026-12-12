@@ -130,6 +130,24 @@ def test_two_recipients_have_independent_leases(setup) -> None:
     assert juju.roles["second-user"] == "read"
 
 
+def test_lease_list_defaults_to_open_with_optional_recent_closures(setup) -> None:
+    broker, _, store = setup
+    first = request(broker, "first-closed")
+    second = request(broker, "second-closed")
+    broker.release(subject="example-reader", key_id="key-1", lease_id=second["lease_id"])
+    broker.release(subject="example-reader", key_id="key-1", lease_id=first["lease_id"])
+    active = request(broker, "still-active")
+
+    open_leases = broker.list_leases("example-reader")
+    assert [item["lease_id"] for item in open_leases] == [active["lease_id"]]
+    recent = broker.list_leases("example-reader", recent_closed=1)
+    assert [item["lease_id"] for item in recent] == [active["lease_id"], first["lease_id"]]
+    assert recent[1]["closed_at"] >= recent[1]["issued_at"]
+    assert store.get_lease(second["lease_id"])["state"] == "closed"
+    with pytest.raises(ValueError, match="recent_closed"):
+        broker.list_leases("example-reader", recent_closed=11)
+
+
 def test_request_id_cannot_be_reused_for_another_recipient(setup) -> None:
     broker, _, _ = setup
     request(broker, "same-id-001")

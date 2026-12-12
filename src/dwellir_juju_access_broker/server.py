@@ -150,10 +150,13 @@ def create_app(config: Config, store: Store, broker: Broker):
             lease_id=lease_id,
         )
 
-    @mcp.tool(description="List the caller's latest leases and cleanup states.")
-    async def my_leases() -> list[dict]:
+    @mcp.tool(description="List the caller's open leases and up to 10 recently closed leases.")
+    async def my_leases(recent_closed: int = 0) -> list[dict]:
         subject, _ = _identity()
-        return await asyncio.to_thread(broker.list_leases, subject)
+        try:
+            return await asyncio.to_thread(broker.list_leases, subject, recent_closed)
+        except ValueError as exc:
+            raise ToolError(str(exc)) from exc
 
     @mcp.tool(description="Inspect broker health, controller access and optional model access.")
     async def diagnostics(controller: str | None = None, model: str | None = None) -> dict:

@@ -197,3 +197,19 @@ def test_timestamp_display_and_forever_lease() -> None:
     assert jab._time_text(None, utc=True) == "never"
     assert jab._time_text(0, utc=True) == "1970-01-01T00:00:00+00:00 (UTC)"
     assert jab._time_text(1796949297.5510557, utc=True) == "2026-12-11T00:34:57+00:00 (UTC)"
+
+
+def test_recent_closed_option_and_close_time_are_displayed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = config_file(tmp_path)
+    calls = []
+    closed = {**lease("closed"), "closed_at": 1_800_000_100}
+    monkeypatch.setattr(jab, "call_tool", lambda *args: calls.append(args) or [closed])
+    monkeypatch.setattr(
+        sys, "argv", ["jab", "--config", str(path), "leases", "--recent-closed", "1", "--utc"]
+    )
+    jab.main()
+    assert calls[0][3] == {"recent_closed": 1}
+    shown = json.loads(capsys.readouterr().out)[0]
+    assert shown["closed_at"].endswith("+00:00 (UTC)")

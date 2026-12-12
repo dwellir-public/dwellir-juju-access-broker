@@ -78,6 +78,8 @@ class Store:
                 );
                 CREATE INDEX IF NOT EXISTS leases_target
                     ON leases (controller, model_uuid, juju_user, state);
+                CREATE INDEX IF NOT EXISTS leases_subject_state
+                    ON leases (subject, state, issued_at);
                 CREATE TABLE IF NOT EXISTS audit (
                     sequence INTEGER PRIMARY KEY AUTOINCREMENT, at REAL NOT NULL,
                     event TEXT NOT NULL, subject TEXT, key_id TEXT, lease_id TEXT,
@@ -87,6 +89,8 @@ class Store:
                     BEGIN SELECT RAISE(ABORT, 'audit is append-only'); END;
                 CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit
                     BEGIN SELECT RAISE(ABORT, 'audit is append-only'); END;
+                CREATE INDEX IF NOT EXISTS audit_lease_event_at
+                    ON audit (lease_id, event, at);
             """)
             key_columns = {row["name"] for row in db.execute("PRAGMA table_info(api_keys)")}
             if "name" not in key_columns:
@@ -298,12 +302,27 @@ class Store:
                 (controller, model_uuid, juju_user),
             ).fetchall()
 
-    def leases_for_subject(self, subject: str) -> list[dict[str, Any]]:
+    def leases_for_subject(self, subject: str, recent_closed: int = 0) -> list[dict[str, Any]]:
+        """List all open leases and an optional bounded set of recently closed leases."""
         with self.connect() as db:
-            rows = db.execute(
+            open_rows = db.execute(
                 """SELECT lease_id,controller,model_name,model_uuid,juju_user,role,reason,
                           issued_at,expires_at,state FROM leases WHERE subject=?
-                   ORDER BY issued_at DESC LIMIT 100""",
+                   AND state IN ('requested','active','release_pending')
+                   ORDER BY issued_at DESC""",
                 (subject,),
             ).fetchall()
-        return [dict(row) for row in rows]
+            closed_rows = (
+                db.execute(
+                    """SELECT l.lease_id,l.controller,l.model_name,l.model_uuid,l.juju_user,
+                          l.role,l.reason,l.issued_at,l.expires_at,l.state,
+                          (SELECT MAX(a.at) FROM audit AS a
+                           WHERE a.lease_id=l.lease_id AND a.event='release_verified') AS closed_at
+                   FROM leases AS l WHERE l.subject=? AND l.state='closed'
+                   ORDER BY COALESCE(closed_at, l.issued_at) DESC LIMIT ?""",
+                    (subject, recent_closed),
+                ).fetchall()
+                if recent_closed
+                else []
+            )
+        return [dict(row) for row in (*open_rows, *closed_rows)]

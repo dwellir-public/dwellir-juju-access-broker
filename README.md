@@ -89,7 +89,7 @@ over HTTPS. `jab` does not run Juju commands or read Juju client files.
 Install Python 3.12 and the package:
 
 ```bash
-uv tool install dwellir-juju-access-broker==0.1.7
+uv tool install dwellir-juju-access-broker==0.1.8
 ```
 
 An administrator must first issue a broker key for your policy subject. Save it
@@ -114,6 +114,7 @@ jab r 'frej:owner/model' 1h -r 'check something'
 JUJU_CONTROLLER=frej JUJU_MODEL=owner/model JAB_RECIPIENT_USER=operator@external \
   jab r --ttl 1h -r 'check something'
 jab leases
+jab leases --recent-closed 3
 jab leases --utc
 jab leases --raw
 jab renew LEASE_ID 1h
@@ -140,6 +141,9 @@ Use `--utc` for UTC times or `--raw` for the original MCP JSON with Unix epoch
 seconds. Request, renew, and release also accept `--utc` for their expiry line.
 The broker stores and returns epoch timestamps; `jab` converts them only for
 display.
+By default, lease listings contain only `requested`, `active`, and
+`release_pending` leases. `--recent-closed N` adds up to ten recently closed
+leases, ordered by verified closure time. Closed entries include `closed_at`.
 
 See [RELEASING.md](RELEASING.md) for the tag-driven PyPI release process.
 
@@ -158,6 +162,8 @@ BROKER_URL=https://broker.example.net/mcp
   --model operator/example-model --role read --ttl 3m \
   --reason 'Investigate service issue'
 "$CLIENT" --url "$BROKER_URL" --token-file /private/path/operator.token leases
+"$CLIENT" --url "$BROKER_URL" --token-file /private/path/operator.token leases \
+  --recent-closed 3
 "$CLIENT" --url "$BROKER_URL" --token-file /private/path/operator.token diagnose \
   --controller example-controller --model operator/example-model
 "$CLIENT" --url "$BROKER_URL" --token-file /private/path/operator.token release \
@@ -175,6 +181,9 @@ an operator revokes it manually.
 The broker stores keys, leases, target state, and an append-only audit table in
 SQLite. It mirrors audit events to a private JSONL logfile. Back up the
 database, forward audit events to independent storage, and monitor `/healthz`.
+The MCP `my_leases` tool defaults to open leases and permits at most ten recent
+closures; the full lease history stays in the private SQLite database for
+server administrators.
 The endpoint returns 503 when grants need reconciliation or the sweep fails.
 Run only one service process per database and Juju client directory.
 If Juju times out during a grant or release, the lease remains `requested` or

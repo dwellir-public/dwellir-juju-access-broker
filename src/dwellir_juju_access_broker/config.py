@@ -16,7 +16,16 @@ ROLES = frozenset({"read", "write", "admin"})
 JUJU_USER = re.compile(r"[A-Za-z0-9_.@-]+\Z")
 logger = logging.getLogger(__name__)
 SERVER_KEYS = frozenset(
-    {"host", "port", "database", "audit_log", "juju_bin", "resource_url", "reconcile_seconds"}
+    {
+        "host",
+        "port",
+        "database",
+        "audit_log",
+        "audit_public_read",
+        "juju_bin",
+        "resource_url",
+        "reconcile_seconds",
+    }
 )
 CONTROLLER_KEYS = frozenset({"juju_data", "password_file", "login_user"})
 SUBJECT_KEYS = frozenset(
@@ -66,6 +75,7 @@ class Config:
     blacklist_names: tuple[str, ...]
     blacklist_uuids: frozenset[str]
     audit_log: Path | None = None
+    audit_public_read: bool = False
     missing_controller_denies: tuple[str, ...] = ()
 
     def protected_user(self, controller: str, juju_user: str) -> bool:
@@ -249,6 +259,9 @@ def load_config(path: Path) -> Config:
     )
     if audit_log == database:
         raise ValueError("Audit log and database must use different files")
+    audit_public_read = server.get("audit_public_read", False)
+    if not isinstance(audit_public_read, bool):
+        raise ValueError("audit_public_read must be boolean")
     return Config(
         database=database,
         juju_bin=_absolute_path(server.get("juju_bin", "/usr/local/bin/juju"), "server.juju_bin"),
@@ -261,5 +274,6 @@ def load_config(path: Path) -> Config:
         blacklist_names=names,
         blacklist_uuids=uuids,
         audit_log=audit_log,
+        audit_public_read=audit_public_read,
         missing_controller_denies=missing_names,
     )

@@ -24,9 +24,12 @@ logger = logging.getLogger(__name__)
 
 
 class Store:
-    def __init__(self, path: Path, audit_log: Path | None = None) -> None:
+    def __init__(
+        self, path: Path, audit_log: Path | None = None, *, audit_public_read: bool = False
+    ) -> None:
         self.path = path
         self.audit_log = audit_log or path.with_suffix(".audit.jsonl")
+        self.audit_public_read = audit_public_read
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
@@ -53,7 +56,11 @@ class Store:
         if stat.S_IMODE(self.path.stat().st_mode) & 0o077:
             raise PermissionError("Database file must be private")
         self.audit_log.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        if stat.S_IMODE(self.audit_log.parent.stat().st_mode) & 0o077:
+        directory_mode = stat.S_IMODE(self.audit_log.parent.stat().st_mode)
+        if self.audit_public_read:
+            if directory_mode != 0o755:
+                os.chmod(self.audit_log.parent, 0o755)  # noqa: S103 - Alloy needs traversal
+        elif directory_mode & 0o077:
             raise PermissionError("Audit log directory must be private")
         self._open_audit_log().close()
         with self.connect() as db:
@@ -142,16 +149,34 @@ class Store:
             logger.exception("Audit logfile write failed; SQLite audit remains authoritative")
 
     def _open_audit_log(self) -> TextIO:
-        """Open the private JSONL audit file without following symlinks."""
+        """Open the JSONL audit file without following symlinks or leaking writes."""
         descriptor = os.open(
             self.audit_log,
             os.O_CREAT | os.O_APPEND | os.O_WRONLY | os.O_NOFOLLOW,
             0o600,
         )
-        if stat.S_IMODE(os.fstat(descriptor).st_mode) & 0o077:
+        expected_mode = 0o644 if self.audit_public_read else 0o600
+        actual_mode = stat.S_IMODE(os.fstat(descriptor).st_mode)
+        if actual_mode != expected_mode:
+            os.fchmod(descriptor, expected_mode)
+        if stat.S_IMODE(os.fstat(descriptor).st_mode) != expected_mode:
             os.close(descriptor)
-            raise PermissionError("Audit logfile must be private")
+            raise PermissionError("Audit logfile has unexpected permissions")
         return os.fdopen(descriptor, "a")
+
+    def metric_snapshot(self) -> dict[str, object]:
+        """Return bounded, non-identifying operational counts from durable state."""
+        with self.connect() as db:
+            leases = db.execute("SELECT state, COUNT(*) FROM leases GROUP BY state").fetchall()
+            targets = db.execute("SELECT state, COUNT(*) FROM targets GROUP BY state").fetchall()
+            events = db.execute("SELECT event, COUNT(*) FROM audit GROUP BY event").fetchall()
+            row = db.execute("SELECT COALESCE(MAX(at), 0) FROM audit").fetchone()
+        return {
+            "leases": {str(state): count for state, count in leases},
+            "targets": {str(state): count for state, count in targets},
+            "events": {str(event): count for event, count in events},
+            "last_audit_at": float(row[0]),
+        }
 
     def lease_counts(self, subject: str) -> dict[str, int]:
         """Count one requester's leases by state without exposing lease details."""

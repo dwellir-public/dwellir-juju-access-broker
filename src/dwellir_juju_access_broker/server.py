@@ -15,12 +15,13 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import AnyHttpUrl
 from starlette.requests import Request
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, PlainTextResponse
 
 from . import __version__
 from .broker import Broker
 from .config import Config
 from .duration import parse_ttl
+from .metrics import render_metrics
 from .store import Store
 
 logger = logging.getLogger(__name__)
@@ -177,6 +178,11 @@ def create_app(config: Config, store: Store, broker: Broker):
             {"status": "ok" if unhealthy == 0 and not sweep_failed else "degraded"},
             status_code=200 if unhealthy == 0 and not sweep_failed else 503,
         )
+
+    @mcp.custom_route("/metrics", methods=["GET"])
+    async def metrics(_request: Request) -> PlainTextResponse:
+        body = await asyncio.to_thread(render_metrics, store)
+        return PlainTextResponse(body, media_type="text/plain; version=0.0.4")
 
     allowed_hosts = [
         "127.0.0.1",

@@ -94,7 +94,11 @@ def call_tool(url: str, token_file: Path, name: str, arguments: dict) -> object:
         detail = content[0].get("text", "Tool failed") if content else "Tool failed"
         raise RuntimeError(detail)
     if "structuredContent" in result:
-        return result["structuredContent"]
+        structured = result["structuredContent"]
+        if isinstance(structured, dict) and set(structured) == {"result"}:
+            if isinstance(structured["result"], list):
+                return structured["result"]
+        return structured
     content = result.get("content", [])
     if not content:
         raise RuntimeError("Broker returned no tool result")

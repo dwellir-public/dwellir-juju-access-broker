@@ -65,3 +65,18 @@ def test_client_reads_private_token_and_rejects_plain_remote_http(
 
     monkeypatch.setattr(client, "urlopen", fake_open)
     assert client.call_tool("http://127.0.0.1:8765/mcp", token_file, "my_leases", {}) == []
+
+
+def test_client_unwraps_mcp_structured_list(tmp_path: Path, monkeypatch) -> None:
+    token_file = tmp_path / "sample.token"
+    token_file.write_text("secret-token\n")
+    token_file.chmod(0o600)
+    leases = [{"lease_id": "lease-123", "state": "active"}]
+
+    def fake_open(_request, timeout):
+        return io.BytesIO(
+            json.dumps({"result": {"structuredContent": {"result": leases}}}).encode()
+        )
+
+    monkeypatch.setattr(client, "urlopen", fake_open)
+    assert client.call_tool("http://127.0.0.1:8765/mcp", token_file, "my_leases", {}) == leases

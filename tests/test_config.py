@@ -34,6 +34,7 @@ def test_default_wildcard_and_exact_deny(tmp_path: Path) -> None:
     config = load_config(config_file(tmp_path, 'deny_users = ["break-glass"]'))
     assert config.subjects["operator"].allow_users == frozenset({"*"})
     assert "example-controller:admin/controller" in config.blacklist_names
+    assert "*:admin/*" in config.blacklist_names
     config.authorize(
         "operator",
         "example-controller",
@@ -67,6 +68,28 @@ def test_missing_controller_deny_warns_but_remains_protected(tmp_path: Path, cap
             "example-controller",
             "second-user",
             "admin/controller",
+            "uuid",
+            False,
+            "read",
+            30,
+        )
+
+
+def test_admin_owned_models_are_protected_by_default(tmp_path: Path) -> None:
+    path = config_file(tmp_path, 'allow_users = ["*"]')
+    path.write_text(
+        path.read_text().replace(
+            'model_patterns = ["example-controller:operator/*"]',
+            'model_patterns = ["example-controller:*"]',
+        )
+    )
+    config = load_config(path)
+    with pytest.raises(PermissionError, match="Model is protected"):
+        config.authorize(
+            "operator",
+            "example-controller",
+            "second-user",
+            "admin/workload",
             "uuid",
             False,
             "read",

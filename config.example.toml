@@ -18,8 +18,8 @@ password_file = "/var/lib/dwellir-juju-access-broker/secrets/example-controller.
 login_user = "access-broker"
 
 [blacklist]
-# Controller models are always blocked even if omitted here.
-names = ["example-controller:admin/controller"]
+# Every admin-owned model and each controller model is blocked even if omitted here.
+names = ["*:admin/*", "example-controller:admin/controller"]
 uuids = []
 
 [[subjects]]

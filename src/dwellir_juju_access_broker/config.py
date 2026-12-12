@@ -220,7 +220,7 @@ def load_config(path: Path) -> Config:
         logger.warning(
             "Controller model %s missing from blacklist; adding default deny", protected_name
         )
-    names = tuple(dict.fromkeys((*names, *required_names)))
+    names = tuple(dict.fromkeys((*names, "*:admin/*", *required_names)))
     uuids = frozenset(_strings(blacklist.get("uuids", []), "blacklist.uuids"))
     resource_url = server.get("resource_url", f"http://127.0.0.1:{port}/mcp")
     if not isinstance(resource_url, str):

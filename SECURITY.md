@@ -23,8 +23,9 @@ adapter repeats this guard before any grant or revoke. A recipient must also
 appear exactly in the enabled controller user roster with at least `login`
 access; an unregistered or misspelled external name is refused. Policy also
 limits controller, model name pattern, role,
-lease duration, and optional indefinite access. Controller models and
-configured blacklists are denied. Model `admin` requires an explicit subject role; it allows the
+lease duration, and optional indefinite access. Controller models, all
+`admin/*` models, and configured blacklists are denied. The `admin` grant role
+requires an explicit subject role; it allows the
 recipient to manage model permissions as well as workloads. Exact model UUIDs
 are recorded to prevent a model
 name from silently changing identity. Existing grants outside broker ownership

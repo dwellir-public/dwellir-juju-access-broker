@@ -23,6 +23,9 @@ grant on target models. The controller model, the broker's own user, Juju
 `admin`, and `everyone@external` are always protected. The broker cannot
 create controller users or grant controller login. See [SECURITY.md](SECURITY.md).
 
+Models owned by `admin` are also denied across every configured controller,
+even when `*:admin/*` is absent from the policy blacklist.
+
 ## Configure
 
 Copy [config.example.toml](config.example.toml) to a private `config.toml` and
@@ -86,7 +89,7 @@ over HTTPS. `jab` does not run Juju commands or read Juju client files.
 Install Python 3.12 and the package:
 
 ```bash
-uv tool install dwellir-juju-access-broker==0.1.5
+uv tool install dwellir-juju-access-broker==0.1.6
 ```
 
 An administrator must first issue a broker key for your policy subject. Save it

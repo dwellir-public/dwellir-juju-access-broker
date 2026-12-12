@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from dwellir_juju_access_broker import jab
+from dwellir_juju_access_broker import __version__, jab
 
 
 def config_file(tmp_path: Path, *, defaults: str = "") -> Path:
@@ -33,6 +33,13 @@ def lease(state: str = "active") -> dict:
         "reason": "check something",
         "lease_id": "lease-123",
     }
+
+
+def test_version_runs_without_a_command(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as exited:
+        jab._parser().parse_args(["--version"])
+    assert exited.value.code == 0
+    assert capsys.readouterr().out.strip() == f"jab {__version__}"
 
 
 def test_local_config_requires_owner_only_file(tmp_path: Path) -> None:

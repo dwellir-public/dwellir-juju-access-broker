@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+from . import __version__
 from .client import _check_url, call_tool
 from .config import CONTROLLER, JUJU_USER, MODEL
 from .duration import parse_ttl
@@ -113,6 +114,7 @@ def _recipient(explicit_user: str | None, config: LocalConfig) -> str:
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="jab", description="Request expiring Juju model access")
+    parser.add_argument("--version", action="version", version=f"jab {__version__}")
     parser.add_argument("--config", type=Path, default=default_config_path())
     commands = parser.add_subparsers(dest="command", required=True)
     for role, alias in (("read", "r"), ("write", "w"), ("admin", "a")):

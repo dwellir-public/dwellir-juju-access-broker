@@ -93,6 +93,7 @@ uv tool install dwellir-juju-access-broker
 ```
 
 For an existing installation, run `uv tool upgrade dwellir-juju-access-broker`.
+Run `jab --version` to confirm which client is installed.
 
 An administrator must first issue a broker key for your policy subject. Save it
 in an owner-only file, then create `~/.config/jab/config.toml` from

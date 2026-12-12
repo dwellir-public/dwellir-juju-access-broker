@@ -88,9 +88,12 @@ def _juju_json(*args: str) -> dict:
     juju_bin = shutil.which("juju")
     if juju_bin is None:
         raise ValueError("Juju CLI is required to infer the controller or recipient")
+    command = [juju_bin, *args, "--format=json"]
+    if args[0] == "whoami":
+        command.append("--no-browser-login")
     try:
         result = subprocess.run(  # noqa: S603 - fixed CLI operations, no shell
-            [juju_bin, *args, "--format=json", "--no-browser-login"],
+            command,
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,

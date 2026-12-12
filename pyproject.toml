@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dwellir-juju-access-broker"
-version = "0.1.4"
+version = "0.1.5"
 description = "Policy-gated, expiring Juju model access leases over MCP"
 readme = "README.md"
 license = "Apache-2.0"

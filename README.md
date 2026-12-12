@@ -86,7 +86,7 @@ client; both call the broker's private MCP endpoint over HTTPS. No local MCP
 server is needed. Install Python 3.12 and the package:
 
 ```bash
-uv tool install dwellir-juju-access-broker==0.1.4
+uv tool install dwellir-juju-access-broker==0.1.5
 ```
 
 An administrator must first issue a broker key for your policy subject. Save it

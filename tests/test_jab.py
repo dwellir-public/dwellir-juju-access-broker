@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from subprocess import CompletedProcess
 
 import pytest
 
@@ -123,3 +124,16 @@ def test_controller_mismatch_is_rejected_before_broker_call(tmp_path: Path) -> N
     config = jab.load_local_config(config_file(tmp_path))
     with pytest.raises(ValueError, match="conflicts"):
         jab._target("frej:owner/example", "tor", config)
+
+
+def test_juju_login_lookup_uses_supported_flags(monkeypatch: pytest.MonkeyPatch) -> None:
+    commands = []
+
+    def run(command: list[str], **_kwargs: object) -> CompletedProcess[str]:
+        commands.append(command)
+        return CompletedProcess(command, 0, '{"user-name":"alice@external"}', "")
+
+    monkeypatch.setattr(jab.shutil, "which", lambda _: "/usr/bin/juju")
+    monkeypatch.setattr(jab.subprocess, "run", run)
+    assert jab._juju_json("show-user", "-c", "frej")["user-name"] == "alice@external"
+    assert commands == [["/usr/bin/juju", "show-user", "-c", "frej", "--format=json"]]

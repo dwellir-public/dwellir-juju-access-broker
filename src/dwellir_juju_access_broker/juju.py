@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import logging
 import os
 import stat
 import subprocess
@@ -18,7 +17,6 @@ class JujuError(RuntimeError):
 
 
 JUJU_COMMAND_TIMEOUT = 20
-logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -126,15 +124,26 @@ class JujuClient:
             raise JujuError("Could not parse Juju model inventory") from exc
 
     def current_access(self, model: ModelRef, juju_user: str) -> str:
-        """Read model users through the controller, without opening the cloud provider."""
+        """Read a recipient's model role through the controller superuser API.
+
+        `juju models --user` omits access levels for external users. A controller
+        superuser can inspect grants with `show-model` without a model grant.
+        """
         with self.locks[model.controller]:
-            self._ensure_inspection_access(model)
             raw = self._run(
-                model.controller, "users", "-c", model.controller, model.name, "--format=json"
+                model.controller,
+                "show-model",
+                f"{model.controller}:{model.name}",
+                "--format=json",
             )
-            self._check_inspection_access(model)
         try:
-            users = json.loads(raw)
+            entries = json.loads(raw)
+            if not isinstance(entries, dict) or len(entries) != 1:
+                raise JujuError("Model was not found uniquely for recipient")
+            entry = next(iter(entries.values()))
+            if entry.get("name") != model.name or entry.get("model-uuid") != model.uuid:
+                raise JujuError("Model identity changed")
+            users = entry["users"]
             if not isinstance(users, dict):
                 raise JujuError("Could not parse Juju model users")
             access = users.get(juju_user, {}).get("access", "none")
@@ -143,52 +152,6 @@ class JujuClient:
             return access
         except (KeyError, AttributeError, TypeError, json.JSONDecodeError) as exc:
             raise JujuError("Could not parse Juju model access") from exc
-
-    def _inspection_role(self, model: ModelRef) -> str:
-        client = self.config.controllers[model.controller]
-        raw = self._run(
-            model.controller,
-            "models",
-            "-c",
-            model.controller,
-            "--user",
-            client.login_user,
-            "--uuid",
-            "--format=json",
-        )
-        try:
-            entries = json.loads(raw)["models"]
-            if not isinstance(entries, list) or not all(isinstance(item, dict) for item in entries):
-                raise JujuError("Could not parse broker model inventory")
-            matches = [item for item in entries if item.get("name") == model.name]
-            if len(matches) > 1:
-                raise JujuError("Model was not found uniquely for inspection")
-            if not matches:
-                return "none"
-            if matches[0].get("model-uuid") != model.uuid:
-                raise JujuError("Model identity changed")
-            role = matches[0].get("access")
-            if role not in {"read", "write", "admin"}:
-                raise JujuError("Unexpected broker model access level")
-            return role
-        except (KeyError, TypeError, json.JSONDecodeError) as exc:
-            raise JujuError("Could not parse broker model inventory") from exc
-
-    def _check_inspection_access(self, model: ModelRef) -> None:
-        if self._inspection_role(model) not in {"read", "write", "admin"}:
-            raise JujuError("Broker inspection access was not established")
-
-    def _ensure_inspection_access(self, model: ModelRef) -> None:
-        if self._inspection_role(model) != "none":
-            return
-        if self.resolve_model(model.controller, model.name).uuid != model.uuid:
-            raise JujuError("Model identity changed")
-        client = self.config.controllers[model.controller]
-        self._run(
-            model.controller, "grant", "-c", model.controller, client.login_user, "read", model.name
-        )
-        self._check_inspection_access(model)
-        logger.info("Established broker read access for model %s:%s", model.controller, model.name)
 
     def require_registered_user(self, controller: str, juju_user: str) -> None:
         """Require an exact, enabled controller user with login access or higher."""

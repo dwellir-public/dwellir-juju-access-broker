@@ -129,6 +129,7 @@ def main() -> None:
         with _service_lock(config.database):
             broker = Broker(config, store, JujuClient(config))
             if args.command == "reconcile-once":
+                store.prune_removed_subject_keys(set(config.subjects))
                 broker.reconcile()
                 if broker.unhealthy_targets():
                     raise SystemExit("Some grants need reconciliation; inspect the audit log")

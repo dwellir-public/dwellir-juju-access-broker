@@ -28,13 +28,14 @@ logger = logging.getLogger(__name__)
 
 
 class LocalKeyVerifier(TokenVerifier):
-    def __init__(self, store: Store, resource_url: str) -> None:
+    def __init__(self, store: Store, resource_url: str, subjects: frozenset[str]) -> None:
         self.store = store
         self.resource_url = resource_url
+        self.subjects = subjects
 
     async def verify_token(self, token: str) -> AccessToken | None:
         identity = await asyncio.to_thread(self.store.authenticate, token)
-        if identity is None:
+        if identity is None or identity[0] not in self.subjects:
             await asyncio.to_thread(self.store.audit, "authentication_denied")
             return None
         subject, key_id = identity
@@ -55,6 +56,7 @@ def _identity() -> tuple[str, str]:
 
 
 def create_app(config: Config, store: Store, broker: Broker):
+    store.prune_removed_subject_keys(set(config.subjects))
     parts = urlsplit(config.resource_url)
     issuer = f"{parts.scheme}://{parts.netloc}/"
     sweep_failed = False
@@ -86,7 +88,7 @@ def create_app(config: Config, store: Store, broker: Broker):
         name="dwellir-juju-access-broker",
         version=__version__,
         lifespan=lifespan,
-        token_verifier=LocalKeyVerifier(store, config.resource_url),
+        token_verifier=LocalKeyVerifier(store, config.resource_url, frozenset(config.subjects)),
         auth=AuthSettings(
             issuer_url=AnyHttpUrl(issuer),
             resource_server_url=AnyHttpUrl(config.resource_url),

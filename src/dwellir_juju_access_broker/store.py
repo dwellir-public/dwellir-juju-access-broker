@@ -142,11 +142,53 @@ class Store:
                 ),
             )
             record["sequence"] = cursor.lastrowid
+        self._mirror_audit(record)
+
+    def _mirror_audit(self, record: dict[str, Any]) -> None:
+        """Keep the JSONL mirror best effort after the SQLite commit."""
         try:
             with self._open_audit_log() as output:
                 output.write(json.dumps(record, sort_keys=True, separators=(",", ":")) + "\n")
         except OSError:
             logger.exception("Audit logfile write failed; SQLite audit remains authoritative")
+
+    def prune_removed_subject_keys(self, active_subjects: set[str]) -> int:
+        """Delete keys for withdrawn subjects, retaining leases and append-only audit history."""
+        records: list[dict[str, Any]] = []
+        with self.connect() as db:
+            rows = db.execute("SELECT key_id,name,subject FROM api_keys").fetchall()
+            for row in rows:
+                if row["subject"] in active_subjects:
+                    continue
+                occurred_at = time.time()
+                detail = {"name": row["name"], "reason": "subject_removed"}
+                db.execute("DELETE FROM api_keys WHERE key_id=?", (row["key_id"],))
+                cursor = db.execute(
+                    "INSERT INTO audit (at,event,subject,key_id,lease_id,detail) "
+                    "VALUES (?,?,?,?,NULL,?)",
+                    (
+                        occurred_at,
+                        "key_removed",
+                        row["subject"],
+                        row["key_id"],
+                        json.dumps(detail, sort_keys=True, separators=(",", ":")),
+                    ),
+                )
+                records.append(
+                    {
+                        "at": occurred_at,
+                        "timestamp": datetime.fromtimestamp(occurred_at, UTC).isoformat(),
+                        "event": "key_removed",
+                        "subject": row["subject"],
+                        "key_id": row["key_id"],
+                        "lease_id": None,
+                        "detail": detail,
+                        "sequence": cursor.lastrowid,
+                    }
+                )
+        for record in records:
+            self._mirror_audit(record)
+        return len(records)
 
     def _open_audit_log(self) -> TextIO:
         """Open the JSONL audit file without following symlinks or leaking writes."""

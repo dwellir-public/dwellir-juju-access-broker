@@ -83,6 +83,46 @@ def test_mcp_requires_a_valid_bearer_key(tmp_path: Path) -> None:
         assert client.post("/mcp", json=message, headers=headers).status_code == 200
 
 
+def test_app_start_removes_keys_for_subjects_missing_from_policy(tmp_path: Path) -> None:
+    store = Store(tmp_path / "private" / "broker.sqlite3")
+    store.initialize()
+    kept_id, kept_token = store.create_key("kept", "kept-client")
+    removed_id, removed_token = store.create_key("removed", "removed-client")
+    old_id, _ = store.create_key("removed", "old-client")
+    store.revoke_key(old_id)
+    config = Config(
+        database=store.path,
+        juju_bin=Path("/snap/bin/juju"),
+        host="127.0.0.1",
+        port=8765,
+        resource_url="http://127.0.0.1:8765/mcp",
+        reconcile_seconds=30,
+        controllers={"example-controller": ControllerConfig("example-controller", tmp_path)},
+        subjects={
+            "kept": SubjectPolicy(
+                "kept",
+                frozenset({"*"}),
+                frozenset(),
+                frozenset({"example-controller"}),
+                ("example-controller:operator/example-model",),
+                frozenset({"read"}),
+                300,
+            )
+        },
+        blacklist_names=(),
+        blacklist_uuids=frozenset(),
+    )
+    create_app(config, store, Broker(config, store, EmptyJuju()))
+    assert store.authenticate(removed_token) is None
+    assert store.authenticate(kept_token) == ("kept", kept_id)
+    assert {key["key_id"] for key in store.list_keys()} == {kept_id}
+    removed = [event for event in store.audit_after(0) if event["event"] == "key_removed"]
+    assert {event["key_id"] for event in removed} == {removed_id, old_id}
+    assert all(event["detail"]["reason"] == "subject_removed" for event in removed)
+    create_app(config, store, Broker(config, store, EmptyJuju()))
+    assert len([event for event in store.audit_after(0) if event["event"] == "key_removed"]) == 2
+
+
 def test_request_reports_missing_controller_user(tmp_path: Path) -> None:
     store = Store(tmp_path / "private" / "broker.sqlite3")
     store.initialize()

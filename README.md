@@ -205,6 +205,14 @@ To revoke a key in a standalone deployment, stop the broker service, run the com
 "$BROKER" --config "$CONFIG" revoke-key --key-id KEY_ID
 ```
 
+Removing a `[[subjects]]` entry and restarting the broker deletes every key
+for that subject from the key table, including previously revoked keys. The
+`key_removed` audit event retains the key ID, name, and reason, but no bearer
+secret or hash. The append-only audit and lease records remain for review.
+Existing model grants are withdrawn by reconciliation; an unavailable
+controller can delay Juju revocation. Merely editing the file does not change
+the running process until its configuration is applied.
+
 ## Monitor, audit, and recover
 
 - Run one broker process per database and Juju client directory. The private SQLite database stores key records, leases, target state, and an append-only audit table. Back up the database and forward the mirrored JSONL audit log to independent storage.

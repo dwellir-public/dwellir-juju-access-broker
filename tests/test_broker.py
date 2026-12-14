@@ -352,8 +352,21 @@ def test_key_revocation_closes_leases(setup) -> None:
 
 def test_policy_withdrawal_releases_existing_lease(setup) -> None:
     broker, juju, store = setup
-    lease = request(broker, "policy-001")
+    key_id, token = store.create_key("example-reader", "withdrawn-client")
+    lease = broker.request(
+        subject="example-reader",
+        key_id=key_id,
+        request_id="policy-001",
+        controller="example-controller",
+        juju_user="example-reader",
+        model_name="operator/example-model",
+        role="read",
+        ttl_seconds=300,
+        reason="test withdrawal",
+    )
     broker.config = replace(broker.config, subjects={})
+    assert store.prune_removed_subject_keys(set()) == 1
+    assert store.authenticate(token) is None
     broker.reconcile()
     assert store.get_lease(lease["lease_id"])["state"] == "closed"
     assert juju.roles["example-reader"] == "none"

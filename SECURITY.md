@@ -14,6 +14,11 @@ key has a unique active name; listing returns its ID, subject, and UTC
 creation, last successful authentication, and revocation times, without the
 bearer value or hash. Stop the service before revoking a key to exclude
 in-flight requests.
+When a subject is removed and the service restarts, its keys are deleted from
+SQLite before the new listener accepts requests. Lease and audit records stay
+available; `key_removed` records the cleanup without retaining the key hash.
+Reconciliation then withdraws existing model grants, subject to controller
+availability.
 
 Each key maps to one requester subject. Each request names one target Juju
 user and one model. `allow_users` defaults to `["*"]`; `deny_users` overrides

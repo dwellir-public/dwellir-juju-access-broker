@@ -245,7 +245,8 @@ class Broker:
                         target["controller"], target["model_uuid"], target["juju_user"]
                     )
                 except (JujuError, ConflictError, ValueError) as exc:
-                    if isinstance(exc, JujuError):
+                    # A conflict stays until an operator reviews it, even through outages.
+                    if isinstance(exc, JujuError) and target["state"] != "conflict":
                         self.store.put_target(
                             target["controller"],
                             target["model_uuid"],

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from contextlib import asynccontextmanager
 from urllib.parse import urlsplit
 
@@ -32,11 +33,21 @@ class LocalKeyVerifier(TokenVerifier):
         self.store = store
         self.resource_url = resource_url
         self.subjects = subjects
+        self._denied_at = float("-inf")
+        self._denied_suppressed = 0
 
     async def verify_token(self, token: str) -> AccessToken | None:
         identity = await asyncio.to_thread(self.store.authenticate, token)
         if identity is None or identity[0] not in self.subjects:
-            await asyncio.to_thread(self.store.audit, "authentication_denied")
+            # Anyone who can reach /mcp can fail login, so write at most one row per second
+            # and count the rest; otherwise a flood could fill the disk that expiry needs.
+            now = time.monotonic()
+            if now - self._denied_at < 1:
+                self._denied_suppressed += 1
+                return None
+            detail = {"suppressed": self._denied_suppressed} if self._denied_suppressed else None
+            self._denied_at, self._denied_suppressed = now, 0
+            await asyncio.to_thread(self.store.audit, "authentication_denied", detail=detail)
             return None
         subject, key_id = identity
         return AccessToken(

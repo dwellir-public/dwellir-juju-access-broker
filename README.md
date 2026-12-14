@@ -1,103 +1,37 @@
-# Dwellir Juju Access Broker
+# JAB — Juju Access Broker
 
-This service issues expiring Juju model grants to registered controller users.
-It runs with a dedicated controller `superuser` login and exposes policy-bound
-MCP tools: `request_access`, `renew_access`, `release_access`, `my_leases`, and
-`diagnostics`. The broker never gives callers its Juju credential.
+`jab` connects to the Juju Access Broker’s MCP endpoint to request time-limited access to Juju models. Your broker token authenticates you. The policy attached to the token determines which Juju users, controllers, models, roles, and lease durations you can request.
 
-## Access flow
+## Get an access token
 
-1. A requester authenticates with its own API key. The key selects one policy
-   subject with allowed recipients, controllers, models, roles, and durations.
-2. The broker checks that the recipient exists and has controller login access.
-   It resolves the exact model UUID and checks the deny list.
-3. It records a lease, changes the model grant with Juju, and verifies the new
-   role with `juju show-model`.
-4. A single worker reconciles open leases every `reconcile_seconds` seconds
-   and checks one idle target per sweep for out-of-band changes. It revokes
-   access after the final lease expires or is released. An out-of-band grant
-   change is treated as a conflict and is not overwritten.
+Ask a broker administrator for a token under the appropriate access subject. Include your Juju username, such as `operator@external`, the models you need, and the role and duration you expect to request. The administrator will share the token privately and provide the broker’s `/mcp` URL.
 
-Juju controller `superuser` is sufficient; the broker does not need its own
-grant on target models. The controller model, the broker's own user, Juju
-`admin`, and `everyone@external` are always protected. The broker cannot
-create controller users or grant controller login. See [SECURITY.md](SECURITY.md).
+## Install or upgrade the client
 
-Models owned by `admin` are also denied across every configured controller,
-even when `*:admin/*` is absent from the policy blacklist.
-
-## Configure
-
-Copy [config.example.toml](config.example.toml) to a private `config.toml` and
-replace `example-controller`, `example-user`, and `operator/example-model` with
-your own values. Give the broker login controller `superuser` access. Keep one
-private `JUJU_DATA` directory per controller, with a private password file for
-session renewal. The sample policy allows only a five-minute `read` lease on
-one model; expand it deliberately.
-
-```bash
-python3.12 -m venv .venv
-.venv/bin/pip install -e '.[dev]'
-.venv/bin/dwellir-juju-access-broker --config config.toml init-db
-.venv/bin/dwellir-juju-access-broker --config config.toml create-key \
-  --subject example-operator --name operator-laptop \
-  --output /private/path/operator.token
-.venv/bin/dwellir-juju-access-broker --config config.toml serve
-```
-
-The key file is mode `0600`; distribute it through a secret manager. The HTTP
-listener binds to loopback. For remote clients, use a private HTTPS proxy and
-set `resource_url` to its `/mcp` URL. Do not expose the endpoint through a
-public proxy. Each request uses `Authorization: Bearer <key>`.
-
-## Issue and revoke MCP keys
-
-An administrator adds a `[[subjects]]` policy entry for each permission set,
-then creates a separate key for each operator or agent. A key selects its
-subject's allowed recipients, controllers, models, roles, and lease duration;
-it does not itself grant Juju access. Keep the output file private, deliver it
-through a secret manager, and remove the provisioning copy after delivery.
-
-```bash
-BROKER=.venv/bin/dwellir-juju-access-broker
-"$BROKER" --config config.toml create-key \
-  --subject example-operator --name operator-laptop \
-  --output /private/path/operator.token
-"$BROKER" --config config.toml list-keys
-```
-
-`create-key` prints the key ID and output path, never the bearer value. Save
-the key ID for revocation; `list-keys` shows names, IDs, subjects, creation,
-last successful use, and revocation time in UTC, without tokens or hashes.
-Older keys receive a `legacy-<key-id>` name during database migration. A
-`null` last-used time means no successful authentication has been recorded.
-The remote MCP client cannot create or revoke keys.
-To revoke a key, stop the broker service, run the command below, then restart
-the service. Revocation rejects the key immediately and the command attempts
-to release its active leases before it returns. If the controller is offline,
-lease cleanup remains pending and needs monitoring.
-
-```bash
-"$BROKER" --config config.toml revoke-key --key-id KEY_ID
-```
-
-## Use `jab` from the command line
-
-The PyPI package installs `jab` and the existing
-`dwellir-juju-access-broker-client`. Both call the broker's private MCP endpoint
-over HTTPS. `jab` does not run Juju commands or read Juju client files.
-Install Python 3.12 and the package:
+The `dwellir-juju-access-broker` Python package requires Python 3.12 or later and provides both `jab` and `dwellir-juju-access-broker-client`. With `uv` installed, run the following commands.
 
 ```bash
 uv tool install dwellir-juju-access-broker
+jab --version
 ```
 
-For an existing installation, run `uv tool upgrade dwellir-juju-access-broker`.
-Run `jab --version` to confirm which client is installed.
+To upgrade an existing installation, run:
 
-An administrator must first issue a broker key for your policy subject. Save it
-in an owner-only file, then create `~/.config/jab/config.toml` from
-[jab.config.example.toml](jab.config.example.toml):
+```bash
+uv tool upgrade dwellir-juju-access-broker
+jab --version
+```
+
+If the installation is pinned to an exact release such as `==0.1.12`, reinstall without the pin to move to the latest compatible release and enable future upgrades.
+
+```bash
+uv tool install --force dwellir-juju-access-broker
+jab --version
+```
+
+## Configure the client
+
+Save the token as `~/.config/jab/token` and create `~/.config/jab/config.toml`. Use the URL and Juju username your administrator provided.
 
 ```toml
 [broker]
@@ -105,17 +39,52 @@ url = "https://broker.example.net/mcp"
 token_file = "~/.config/jab/token"
 
 [defaults]
-ttl = "5m"
-# controller = "frej"
 recipient_user = "operator@external"
+ttl = "5m"
+# controller = "example-controller"
 ```
+
+Restrict both files to your user and check the connection.
 
 ```bash
 chmod 600 ~/.config/jab/config.toml ~/.config/jab/token
-jab r 'frej:owner/model' 1h -r 'check something'
-# Or use environment defaults:
-JUJU_CONTROLLER=frej JUJU_MODEL=owner/model JAB_RECIPIENT_USER=operator@external \
-  jab r --ttl 1h -r 'check something'
+jab diagnose
+```
+
+If `XDG_CONFIG_HOME` is set to an absolute path, JAB looks for `jab/config.toml` under that directory. To select a different configuration file explicitly, pass `--config PATH` before the command. The token path must be absolute or start with `~`.
+
+## Request access and check status
+
+Use the full model name and include a reason for the request.
+
+```bash
+jab read 'controller:owner/model' 2m --reason 'Check model status'
+```
+
+When `jab` reports an `active` lease, use the matching Juju account to check the model.
+
+```bash
+juju status -m 'controller:owner/model'
+```
+
+Use `read`, `write`, or `admin` to select the model role. The aliases are `r`, `w`, and `a`. The recipient needs an existing Juju account with login access to the controller. `jab` uses the broker token for its own connection.
+
+- For an `owner/model` argument, set the controller with `--controller`, `JUJU_CONTROLLER`, or `defaults.controller`.
+- To omit the model argument, set `JUJU_MODEL` to an exact `owner/model` or `controller:owner/model`.
+- Set the recipient with `--recipient-user`, `JAB_RECIPIENT_USER`, or `defaults.recipient_user`.
+- Supply the duration as a positional argument, use `--ttl` when taking the model from `JUJU_MODEL`, or set `JAB_TTL` or `defaults.ttl`. The default duration is five minutes.
+
+Explicit command-line values take precedence over environment variables, which take precedence over configuration defaults.
+
+```bash
+JUJU_CONTROLLER=example-controller JUJU_MODEL=owner/model \
+  JAB_RECIPIENT_USER=operator@external \
+  jab read --ttl 5m --reason 'Check model status'
+```
+
+## View, renew, or release leases
+
+```bash
 jab leases
 jab leases --recent-closed 3
 jab leases --utc
@@ -124,97 +93,136 @@ jab renew LEASE_ID 1h
 jab release LEASE_ID
 ```
 
-`r`, `w`, and `a` mean `read`, `write`, and `admin`; the full words also work.
-For `owner/model` without a controller, set `controller` in the config or pass
-`--controller`; `JUJU_CONTROLLER` also works. Omit the model argument when
-`JUJU_MODEL` is set to an exact `owner/model` or `controller:owner/model`.
-Set `recipient_user` in the config, `JAB_RECIPIENT_USER` in the environment,
-or pass `--recipient-user`. `JAB_TTL` can override the config duration.
-Command options take precedence over environment, then config. No client-side
-Juju login is needed; the broker checks its policy and the recipient's
-controller login.
-Pass `--config PATH` before the command to
-use another config file. A grant is usable only when `jab` reports `active`;
-`requested` means the broker is still trying to verify it. Lease expiry is
-checked on the broker's next reconciliation sweep.
+`jab leases` lists open leases in `requested`, `active`, or `release_pending` state. Use `--recent-closed N` to add up to ten closed leases in order of verified closure time. Closed records include `closed_at`. The CLI displays local timestamps by default, `--utc` displays UTC, and `--raw` returns the broker JSON with timestamps in Unix epoch seconds. Request, renew, and release also accept `--utc` for the displayed expiry.
 
-`jab leases` displays `issued_at` and `expires_at` as local times with their
-UTC offset and timezone name, for example `2026-12-11T01:34:57+01:00 (CET)`.
-Use `--utc` for UTC times or `--raw` for the original MCP JSON with Unix epoch
-seconds. Request, renew, and release also accept `--utc` for their expiry line.
-The broker stores and returns epoch timestamps; `jab` converts them only for
-display.
-By default, lease listings contain only `requested`, `active`, and
-`release_pending` leases. `--recent-closed N` adds up to ten recently closed
-leases, ordered by verified closure time. Closed entries include `closed_at`.
+| State | Meaning |
+| --- | --- |
+| `requested` | The broker is still verifying the grant. |
+| `active` | The broker verified the grant in Juju. |
+| `release_pending` | The broker is still verifying cleanup. |
+| `closed` | The broker verified cleanup in Juju. |
 
-See [RELEASING.md](RELEASING.md) for the tag-driven PyPI release process.
+The worker checks expiry on its next reconciliation sweep. If the broker or controller is unavailable, the grant can remain in Juju until reconciliation succeeds or an operator handles revocation manually.
 
-## Use the full client
+## Connect your AI client
 
-Run the client from a host that can reach the private endpoint. It reads the
-bearer key from an owner-only file, never a command argument:
+Ask your broker administrator for the private `/mcp` URL and a separate token for the AI client. Save the token in an owner-only file or your client’s secret store. Keep the token out of prompts and chat messages. The AI client needs network access to the private endpoint.
+
+For Codex CLI, register the endpoint as a Streamable HTTP MCP server. Replace the URL with the one your administrator provided. If you saved the AI token as `~/.config/jab/ai-token`, launch Codex with the token available for that session.
+
+```bash
+codex mcp add juju-access-broker \
+  --url 'https://broker.example.net/mcp' \
+  --bearer-token-env-var JAB_MCP_TOKEN
+
+JAB_MCP_TOKEN="$(cat "$HOME/.config/jab/ai-token")" codex
+```
+
+Use `/mcp` inside Codex to check the connection. In another MCP client, configure Streamable HTTP and supply the token through its bearer authentication settings. [Codex MCP setup](https://developers.openai.com/codex/mcp)
+
+Give the assistant the full model name, your Juju username, the role, the duration, and why you need access.
+
+> Give `operator@external` read access to `controller:owner/model` for two minutes so I can check its status.
+
+After the broker confirms an active lease, run `juju status -m 'controller:owner/model'`. You can also ask to show your leases, renew a lease by ID, or release it early. Ask for the broker’s stated reason if it denies the request.
+
+## Use the full CLI client
+
+The package also ships `dwellir-juju-access-broker-client`. It takes the endpoint and private token file as explicit arguments.
 
 ```bash
 CLIENT=dwellir-juju-access-broker-client
-BROKER_URL=https://broker.example.net/mcp
-"$CLIENT" --url "$BROKER_URL" \
-  --token-file /private/path/operator.token diagnose
-"$CLIENT" --url "$BROKER_URL" --token-file /private/path/operator.token request \
-  --controller example-controller --recipient-user example-user \
-  --model operator/example-model --role read --ttl 3m \
+BROKER_URL='https://broker.example.net/mcp'
+TOKEN_FILE="$HOME/.config/jab/token"
+
+"$CLIENT" --url "$BROKER_URL" --token-file "$TOKEN_FILE" diagnose \
+  --controller example-controller --model owner/model
+
+"$CLIENT" --url "$BROKER_URL" --token-file "$TOKEN_FILE" request \
+  --controller example-controller --recipient-user operator@external \
+  --model owner/model --role read --ttl 3m \
   --reason 'Investigate service issue'
-"$CLIENT" --url "$BROKER_URL" --token-file /private/path/operator.token leases
-"$CLIENT" --url "$BROKER_URL" --token-file /private/path/operator.token leases \
-  --recent-closed 3
-"$CLIENT" --url "$BROKER_URL" --token-file /private/path/operator.token diagnose \
-  --controller example-controller --model operator/example-model
-"$CLIENT" --url "$BROKER_URL" --token-file /private/path/operator.token release \
+
+"$CLIENT" --url "$BROKER_URL" --token-file "$TOKEN_FILE" leases --recent-closed 3
+
+"$CLIENT" --url "$BROKER_URL" --token-file "$TOKEN_FILE" renew \
+  --lease-id LEASE_ID --ttl 1h
+
+"$CLIENT" --url "$BROKER_URL" --token-file "$TOKEN_FILE" release \
   --lease-id LEASE_ID
 ```
 
-Use the returned lease ID to renew or release access. A lease is closed only
-after Juju revocation is verified. For timed leases, expiry is checked on the
-next reconciliation sweep; it is not an exact deadline. If the broker or
-controller is unavailable, the grant remains until reconciliation succeeds or
-an operator revokes it manually.
+## How the broker grants access
 
-## Operate
+1. The caller authenticates with a key tied to one policy subject. The policy specifies allowed recipients, controllers, models, roles, and durations.
+2. The broker checks the recipient’s controller login access, resolves the exact model UUID, and applies its protected-target rules and configured blacklist.
+3. The broker records the lease, applies the grant in Juju, and checks the effective role with `juju show-model`.
+4. A single worker reconciles open leases every `reconcile_seconds` seconds and checks one idle target per sweep for external changes. It cleans up the broker-managed grant after the last lease expires or is released. External grant changes are recorded as conflicts and preserved.
 
-The broker stores keys, leases, target state, and an append-only audit table in
-SQLite. It mirrors audit events to a private JSONL logfile. Back up the
-database, forward audit events to independent storage, and monitor `/healthz`.
+The broker uses a dedicated controller `superuser` account and keeps its Juju credentials private. Controller models, models owned by `admin`, the broker’s own Juju account, Juju `admin`, and `everyone@external` are always protected. Administrators manage controller users and controller login access separately. [Broker security documentation](https://github.com/dwellir-public/dwellir-juju-access-broker/blob/HEAD/SECURITY.md)
 
-`GET /metrics` on the loopback listener exposes durable lease, target, and audit
-event counts plus the latest audit timestamp in Prometheus format. It has no
-subjects, model names, reasons, keys, or lease IDs as labels. The audit JSONL
-contains the full event record, including operator reasons and errors. The
-`server.audit_public_read` option defaults to `false`; the charm sets it only
-while a related local Alloy collector is running. When enabled, only the audit
-directory and JSONL file become locally readable (0755/0644). The SQLite
-database, keys, controller passwords, and Juju clients remain private.
-`grant_verified` records the controller, model, recipient, effective and
-requested roles, reason, and expiry for new grants. `lease_denied` records both
-the denial cause and the requester's original reason. Older audit entries keep
-their original fields; no history is rewritten.
-The MCP `my_leases` tool defaults to open leases and permits at most ten recent
-closures; the full lease history stays in the private SQLite database for
-server administrators.
-The endpoint returns 503 when grants need reconciliation or the sweep fails.
-Run only one service process per database and Juju client directory.
-If Juju times out during a grant or release, the lease remains `requested` or
-`release_pending`; do not treat it as verified. The worker retries while the
-controller is unavailable. Use `my_leases`, `diagnostics`, and the audit log
-to confirm `grant_verified` or `release_verified`. A timeout audit now names
-the Juju command that stalled.
+The MCP tools are `request_access`, `renew_access`, `release_access`, `my_leases`, and `diagnostics`.
+
+## Deploy and configure the broker
+
+For a source deployment, start in the broker repository. Copy `config.example.toml` to a private `config.toml` and replace the example controller, user, and model values. The example policy allows a five-minute `read` lease on one model. Give the dedicated broker login controller `superuser` access and keep a private `JUJU_DATA` directory and password file per controller for session renewal. [Example server configuration](https://github.com/dwellir-public/dwellir-juju-access-broker/blob/HEAD/config.example.toml)
 
 ```bash
-.venv/bin/dwellir-juju-access-broker --config config.toml audit --last 20 --follow
+python3.12 -m venv .venv
+.venv/bin/pip install -e '.[dev]'
+.venv/bin/dwellir-juju-access-broker --config config.toml init-db
 ```
 
-Stop the service before using `reconcile-once`; the CLI uses the same process
-lock. Keep a manual `juju revoke` procedure for outages.
-The [charm repository](https://github.com/dwellir-public/dwellir-juju-access-broker-operator)
-documents Juju deployment and operator actions.
+If you are provisioning an initial operator, issue the token before starting the service. Start the standalone service with the following command.
 
-Licensed under [Apache-2.0](LICENSE).
+```bash
+.venv/bin/dwellir-juju-access-broker --config config.toml serve
+```
+
+The HTTP listener binds to loopback. For remote clients, put it behind a private HTTPS proxy, set `resource_url` to the proxy’s `/mcp` URL, and keep the endpoint restricted to the private network. Clients send `Authorization: Bearer <token>`. For a Juju-managed deployment, use the charm’s deployment and operator instructions. [Broker charm repository](https://github.com/dwellir-public/dwellir-juju-access-broker-operator)
+
+## Issue, list, and revoke tokens — administrator
+
+On the broker host, use the configuration and database used by the service. Choose an existing `[[subjects]]` policy entry, or configure the appropriate subject before issuing a key. Give each operator or agent a separate key and a name that identifies the user or device. Replace the example paths and names with values for your deployment.
+
+```bash
+BROKER=.venv/bin/dwellir-juju-access-broker
+CONFIG=/path/to/broker/config.toml
+
+"$BROKER" --config "$CONFIG" create-key \
+  --subject example-operator \
+  --name operator-laptop \
+  --output /private/path/operator.token
+
+"$BROKER" --config "$CONFIG" list-keys
+```
+
+`create-key` writes the bearer token to a `0600` file and prints the key ID and output path. Record the ID, deliver the token through your secret manager, and remove the provisioning copy after delivery. `list-keys` reports names, IDs, subjects, creation, last successful use, and revocation timestamps in UTC. A `null` last-used value indicates no recorded successful authentication. Older keys gain `legacy-<key-id>` names during migration. Key administration is handled on the broker host.
+
+To revoke a key in a standalone deployment, stop the broker service, run the command below, then restart the service. Revocation invalidates the key and attempts to release its active leases before the command returns. An unavailable controller can leave leases pending cleanup.
+
+```bash
+"$BROKER" --config "$CONFIG" revoke-key --key-id KEY_ID
+```
+
+## Monitor, audit, and recover
+
+- Run one broker process per database and Juju client directory. The private SQLite database stores key records, leases, target state, and an append-only audit table. Back up the database and forward the mirrored JSONL audit log to independent storage.
+- Monitor `/healthz`. The health endpoint can return HTTP 503 when grants need reconciliation or a sweep fails. The loopback `GET /metrics` endpoint exposes Prometheus counts for leases, targets, and audit events, plus the latest audit timestamp. The metrics omit subject, model, reason, key, and lease ID labels.
+- Use the audit JSONL for request details. `grant_verified` records the controller, model, recipient, requested and effective roles, reason, and expiry. `lease_denied` includes the denial cause and the original reason. Older audit entries retain their original fields. Timeout audit entries identify the Juju command that stalled.
+- `server.audit_public_read` defaults to `false`. The charm enables it while a related local Alloy collector is running. It makes the audit directory and JSONL file locally readable with modes `0755` and `0644`. SQLite, keys, controller passwords, and Juju client data stay private.
+- If a grant or release times out, check `my_leases`, `diagnostics`, and the audit log for `grant_verified` or `release_verified`. The reconciliation worker retries pending operations. MCP lease history is limited to open leases and up to ten recent closures. The complete history is available in the private SQLite database.
+
+```bash
+"$BROKER" --config "$CONFIG" audit --last 20 --follow
+```
+
+Stop the service before running `reconcile-once`, which takes the same process lock. Maintain a manual `juju revoke` procedure for outages.
+
+```bash
+"$BROKER" --config "$CONFIG" reconcile-once
+```
+
+## Python package and releases
+
+The project uses a tag-driven process for PyPI releases and is licensed under Apache-2.0. [Release instructions](https://github.com/dwellir-public/dwellir-juju-access-broker/blob/HEAD/RELEASING.md) · [License](https://github.com/dwellir-public/dwellir-juju-access-broker/blob/HEAD/LICENSE)

@@ -13,7 +13,8 @@ from urllib.parse import urlsplit
 CONTROLLER = re.compile(r"[a-z][a-z0-9-]*\Z")
 MODEL = re.compile(r"[A-Za-z0-9_.@-]+/[A-Za-z0-9_.-]+\Z")
 ROLES = frozenset({"read", "write", "admin"})
-JUJU_USER = re.compile(r"[A-Za-z0-9_.@-]+\Z")
+# A leading "-" would reach the juju CLI as an option, so names must start with a letter or digit.
+JUJU_USER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.@-]*\Z")
 logger = logging.getLogger(__name__)
 SERVER_KEYS = frozenset(
     {
@@ -171,7 +172,7 @@ def load_config(path: Path) -> Config:
         item = _known_keys(raw_item, CONTROLLER_KEYS, f"controllers.{name}")
         password_file = item.get("password_file")
         login_user = item.get("login_user", "access-broker")
-        if not isinstance(login_user, str) or not re.fullmatch(r"[A-Za-z0-9_.@-]+", login_user):
+        if not isinstance(login_user, str) or not JUJU_USER.fullmatch(login_user):
             raise ValueError("Invalid broker login user")
         controllers[name] = ControllerConfig(
             name,

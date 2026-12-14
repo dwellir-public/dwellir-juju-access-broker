@@ -176,6 +176,18 @@ def test_recipient_outside_explicit_allow_list_is_denied(setup) -> None:
     assert "outside requester policy" in denied["detail"]["reason"]
 
 
+@pytest.mark.parametrize("juju_user", ["-o", "--debug", ".hidden"])
+def test_option_like_recipient_is_rejected_before_juju(setup, juju_user: str) -> None:
+    broker, juju, _ = setup
+    broker.config.subjects["example-reader"] = replace(
+        broker.config.subjects["example-reader"], allow_users=frozenset({"*"})
+    )
+    juju.registered_users.add(juju_user)
+    with pytest.raises(PermissionError, match="protected or invalid"):
+        request(broker, "option-001", juju_user=juju_user)
+    assert juju.roles == {}
+
+
 @pytest.mark.parametrize(
     "juju_user",
     ["admin", "admin@local", "access-broker", "access-broker@local", "everyone@external"],

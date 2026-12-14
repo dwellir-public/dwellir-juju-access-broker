@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -9,7 +10,7 @@ from starlette.testclient import TestClient
 from dwellir_juju_access_broker.broker import Broker
 from dwellir_juju_access_broker.config import Config, ControllerConfig, SubjectPolicy
 from dwellir_juju_access_broker.juju import ModelRef
-from dwellir_juju_access_broker.server import create_app
+from dwellir_juju_access_broker.server import LocalKeyVerifier, create_app
 from dwellir_juju_access_broker.store import Store
 
 
@@ -213,3 +214,21 @@ def test_failed_reconciliation_keeps_worker_alive_and_degrades_health(tmp_path: 
                 break
             time.sleep(0.01)
         assert client.get("/healthz").status_code == 503
+
+
+def test_failed_logins_write_at_most_one_audit_row_per_second(tmp_path: Path, monkeypatch) -> None:
+    store = Store(tmp_path / "private" / "broker.sqlite3")
+    store.initialize()
+    verifier = LocalKeyVerifier(store, "http://127.0.0.1:8765/mcp", frozenset({"sample"}))
+    clock = [100.0]
+    monkeypatch.setattr(time, "monotonic", lambda: clock[0])
+
+    async def fail(count: int) -> None:
+        for _ in range(count):
+            assert await verifier.verify_token("jab.not-a-real-key") is None
+
+    asyncio.run(fail(50))
+    clock[0] += 1
+    asyncio.run(fail(1))
+    denied = [e for e in store.audit_after(0) if e["event"] == "authentication_denied"]
+    assert [e["detail"] for e in denied] == [{}, {"suppressed": 49}]

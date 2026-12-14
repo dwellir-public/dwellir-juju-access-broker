@@ -31,7 +31,11 @@ limits controller, model name pattern, role,
 lease duration, and optional indefinite access. Controller models, all
 `admin/*` models, and configured blacklists are denied. The `admin` grant role
 requires an explicit subject role; it allows the
-recipient to manage model permissions as well as workloads. Exact model UUIDs
+recipient to manage model permissions as well as workloads. Treat it as
+delegation: the broker removes only the recipient's own access when the lease
+ends, so grants the recipient gave to other users stay until someone revokes
+them. If the recipient lowers their own access during the lease, the broker
+still removes what is left and records `permission_drift_revoked`. Exact model UUIDs
 are recorded to prevent a model
 name from silently changing identity. Existing grants outside broker ownership
 and later out-of-band permission changes stop automated mutation.

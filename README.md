@@ -156,7 +156,7 @@ TOKEN_FILE="$HOME/.config/jab/token"
 
 1. The caller authenticates with a key tied to one policy subject. The policy specifies allowed recipients, controllers, models, roles, and durations.
 2. The broker checks the recipient’s controller login access, resolves the exact model UUID, and applies its protected-target rules and configured blacklist.
-3. The broker records the lease, applies the grant in Juju, and checks the effective role with `juju show-model`.
+3. The broker records the lease, applies the grant in Juju, and checks the exact role with `juju users`. This controller-only query needs the broker login to have `read` on that model; the broker establishes that inspection grant when first needed.
 4. A single worker reconciles open leases every `reconcile_seconds` seconds and checks one idle target per sweep for external changes. It cleans up the broker-managed grant after the last lease expires or is released. External grant changes are recorded as conflicts and preserved.
 
 The broker uses a dedicated controller `superuser` account and keeps its Juju credentials private. Controller models, models owned by `admin`, the broker’s own Juju account, Juju `admin`, and `everyone@external` are always protected. Administrators manage controller users and controller login access separately. [Broker security documentation](https://github.com/dwellir-public/dwellir-juju-access-broker/blob/HEAD/SECURITY.md)

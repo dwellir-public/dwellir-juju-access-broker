@@ -87,8 +87,8 @@ def test_timeout_names_the_juju_command(tmp_path: Path, monkeypatch) -> None:
     )
 
     def timeout(*_args, **_kwargs):
-        raise subprocess.TimeoutExpired(["juju", "show-model"], 20)
+        raise subprocess.TimeoutExpired(["juju", "users"], 20)
 
     monkeypatch.setattr(subprocess, "run", timeout)
-    with pytest.raises(JujuError, match="Juju show-model timed out for tor after 20s"):
-        JujuClient(config)._execute("tor", {}, "show-model", "tor:owner/model")
+    with pytest.raises(JujuError, match="Juju users timed out for tor after 20s"):
+        JujuClient(config)._execute("tor", {}, "users", "-c", "tor", "owner/model")

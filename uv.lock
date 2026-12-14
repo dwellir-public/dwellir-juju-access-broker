@@ -225,7 +225,7 @@ wheels = [
 
 [[package]]
 name = "dwellir-juju-access-broker"
-version = "0.1.14"
+version = "0.1.15"
 source = { editable = "." }
 dependencies = [
     { name = "mcp" },

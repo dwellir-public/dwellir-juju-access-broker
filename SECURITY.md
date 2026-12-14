@@ -2,9 +2,14 @@
 
 The broker holds a dedicated Juju controller `superuser` login in a private
 `JUJU_DATA` directory. Only the broker service can read that directory.
-The broker uses controller-level model inventory and recipient access queries,
-so it does not need its own model grants. It can grant or revoke access on a
-model without being a model member. A controller superuser is highly privileged;
+The broker uses controller-level model inventory and recipient access queries.
+For `juju users` to report exact model roles without contacting the model's cloud
+API, the broker establishes `read` access for its own login on each inspected
+model. That grant does not add authority to its existing controller superuser
+role; it remains on inspected models and is never available to a requester
+through policy. Juju permits the controller superuser to grant or revoke
+recipient access even before this inspection grant exists. A controller
+superuser is highly privileged;
 the broker policy, isolated credentials and audit log restrict its use.
 It accepts per-requester API keys, stored as hashes, over a loopback MCP
 listener. A private HTTPS proxy may expose that listener to authorized clients.
@@ -40,7 +45,8 @@ Juju enforces the resulting model permissions. A caller's own action policy
 and approval controls remain separate; broker `write` does not authorize any
 particular Juju action. The service has no arbitrary
 command tool. It invokes only controller user and model inventory queries, grant,
-and revoke with argument vectors. A single worker and persistent state make
+and revoke with argument vectors. It checks the model UUID before and after each
+role query. A single worker and persistent state make
 lease cleanup restartable.
 
 The audit table is append-only to the application, not tamper-proof against

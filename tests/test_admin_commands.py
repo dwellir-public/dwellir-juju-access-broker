@@ -42,16 +42,12 @@ def test_juju_admin_downgrades_use_verified_single_step_revokes(
     def fake_run(controller: str, *args: str) -> str:
         nonlocal role
         assert controller == "example-controller"
-        if args[0] == "show-model":
-            assert args == (
-                "show-model",
-                "example-controller:operator/example-model",
-                "--format=json",
-            )
-            users = {} if role == "none" else {"sample@external": {"access": role}}
+        if args[0] == "models":
             return json.dumps(
-                {"example-model": {"name": model.name, "model-uuid": model.uuid, "users": users}}
+                {"models": [{"name": model.name, "model-uuid": model.uuid, "access": "read"}]}
             )
+        if args[0] == "users":
+            return json.dumps({} if role == "none" else {"sample@external": {"access": role}})
         changes.append((args[0], args[4]))
         if args[0] == "grant":
             role = args[4]
@@ -104,17 +100,68 @@ def test_model_access_check_rejects_replaced_model(tmp_path: Path, monkeypatch) 
         client,
         "_run",
         lambda *_: json.dumps(
-            {
-                "example-model": {
-                    "name": model.name,
-                    "model-uuid": "replacement",
-                    "users": {"sample": {"access": "read"}},
-                }
-            }
+            {"models": [{"name": model.name, "model-uuid": "replacement", "access": "read"}]}
         ),
     )
     with pytest.raises(JujuError, match="Model identity changed"):
         client.current_access(model, "sample")
+
+
+def test_model_access_uses_controller_only_queries_when_provider_is_unreachable(
+    tmp_path: Path, monkeypatch
+) -> None:
+    config = Config(
+        database=tmp_path / "db",
+        juju_bin=Path("/snap/bin/juju"),
+        host="127.0.0.1",
+        port=8765,
+        resource_url="http://127.0.0.1:8765/mcp",
+        reconcile_seconds=30,
+        controllers={"hyperborea": ControllerConfig("hyperborea", tmp_path)},
+        subjects={},
+        blacklist_names=(),
+        blacklist_uuids=frozenset(),
+    )
+    client = JujuClient(config)
+    model = ModelRef("hyperborea", "owner/model", "model-uuid", False)
+    calls = []
+    inspection_granted = False
+
+    def fake_run(controller: str, *args: str) -> str:
+        nonlocal inspection_granted
+        calls.append(args)
+        assert controller == "hyperborea"
+        if args[0] == "models":
+            if "--all" in args:
+                return json.dumps({"models": [{"name": model.name, "model-uuid": model.uuid}]})
+            return json.dumps(
+                {
+                    "models": (
+                        [{"name": model.name, "model-uuid": model.uuid, "access": "read"}]
+                        if inspection_granted
+                        else []
+                    )
+                }
+            )
+        if args[0] == "grant":
+            assert args == ("grant", "-c", "hyperborea", "access-broker", "read", model.name)
+            inspection_granted = True
+            return ""
+        if args[0] == "users":
+            assert args == ("users", "-c", "hyperborea", model.name, "--format=json")
+            return json.dumps({"recipient@external": {"access": "write"}})
+        pytest.fail(f"Unexpected Juju command: {args[0]}")
+
+    monkeypatch.setattr(client, "_run", fake_run)
+    assert client.current_access(model, "recipient@external") == "write"
+    assert [args[0] for args in calls] == [
+        "models",
+        "models",
+        "grant",
+        "models",
+        "users",
+        "models",
+    ]
 
 
 def test_juju_adapter_never_changes_broker_or_admin_user(tmp_path: Path, monkeypatch) -> None:

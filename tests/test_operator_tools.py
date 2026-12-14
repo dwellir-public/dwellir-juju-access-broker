@@ -3,6 +3,8 @@ from __future__ import annotations
 import io
 import json
 import sys
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import pytest
@@ -80,3 +82,37 @@ def test_client_unwraps_mcp_structured_list(tmp_path: Path, monkeypatch) -> None
 
     monkeypatch.setattr(client, "urlopen", fake_open)
     assert client.call_tool("http://127.0.0.1:8765/mcp", token_file, "my_leases", {}) == leases
+
+
+def test_client_does_not_follow_redirects_with_the_bearer_key(tmp_path: Path) -> None:
+    token_file = tmp_path / "sample.token"
+    token_file.write_text("secret-token\n")
+    token_file.chmod(0o600)
+    seen: list[str | None] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:  # noqa: N802
+            self.send_response(302)
+            self.send_header("Location", f"http://127.0.0.1:{server.server_port}/elsewhere")
+            self.end_headers()
+
+        def do_GET(self) -> None:  # noqa: N802
+            seen.append(self.headers.get("Authorization"))
+            self.send_response(200)
+            self.end_headers()
+
+        def log_message(self, *args) -> None:
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        with pytest.raises(RuntimeError, match="HTTP 302"):
+            client.call_tool(
+                f"http://127.0.0.1:{server.server_port}/mcp", token_file, "my_leases", {}
+            )
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert seen == []

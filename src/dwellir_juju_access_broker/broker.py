@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import fnmatch
+import math
 import os
 import re
 import threading
@@ -394,9 +395,10 @@ class Broker:
                     model.uuid,
                     model.is_controller,
                     lease["role"],
+                    # Check the time still left: renewal moves expires_at but not issued_at.
                     None
                     if lease["expires_at"] is None
-                    else int(lease["expires_at"] - lease["issued_at"]),
+                    else max(1, math.ceil(lease["expires_at"] - now)),
                 )
             except PermissionError:
                 policy_withdrawn = True

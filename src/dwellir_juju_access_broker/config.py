@@ -262,6 +262,9 @@ def load_config(path: Path) -> Config:
     audit_public_read = server.get("audit_public_read", False)
     if not isinstance(audit_public_read, bool):
         raise ValueError("audit_public_read must be boolean")
+    if audit_public_read and audit_log.parent == database.parent:
+        # Public read opens the audit directory to 0755; it must not be the private state directory.
+        raise ValueError("audit_public_read needs an audit_log outside the database directory")
     return Config(
         database=database,
         juju_bin=_absolute_path(server.get("juju_bin", "/usr/local/bin/juju"), "server.juju_bin"),

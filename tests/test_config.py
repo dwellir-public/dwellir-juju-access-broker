@@ -148,3 +148,15 @@ def test_resource_url_requires_safe_endpoint(tmp_path: Path, url: str) -> None:
     path.write_text(text)
     with pytest.raises(ValueError, match="resource_url must"):
         load_config(path)
+
+
+def test_public_audit_log_cannot_share_the_database_directory(tmp_path: Path) -> None:
+    path = config_file(tmp_path, 'allow_users = ["example-user"]')
+    text = path.read_text().replace("[server]", "[server]\naudit_public_read = true")
+    path.write_text(text)
+    with pytest.raises(ValueError, match="outside the database directory"):
+        load_config(path)
+    path.write_text(
+        text.replace("[server]", f'[server]\naudit_log = "{tmp_path / "logs" / "audit.jsonl"}"')
+    )
+    assert load_config(path).audit_public_read is True

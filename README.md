@@ -95,6 +95,8 @@ jab release LEASE_ID
 
 `jab leases` lists open leases in `requested`, `active`, or `release_pending` state. Use `--recent-closed N` to add up to ten closed leases in order of verified closure time. Closed records include `closed_at`. The CLI displays local timestamps by default, `--utc` displays UTC, and `--raw` returns the broker JSON with timestamps in Unix epoch seconds. Request, renew, and release also accept `--utc` for the displayed expiry.
 
+`max_ttl_seconds` limits the duration requested at creation or renewal. A renewal can extend a lease beyond its original expiry; reconciliation checks the time remaining against the current policy.
+
 | State | Meaning |
 | --- | --- |
 | `requested` | The broker is still verifying the grant. |

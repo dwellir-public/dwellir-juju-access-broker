@@ -335,10 +335,7 @@ class Broker:
                     result["status"] = "degraded"
                 if model_name is not None:
                     model = self.juju.resolve_model(name, model_name)
-                    if not any(
-                        fnmatch.fnmatchcase(f"{name}:{model.name}", pattern)
-                        for pattern in policy.model_patterns
-                    ):
+                    if not policy.permits_model(f"{name}:{model.name}"):
                         raise PermissionError("Model is outside requester policy")
                     entry["model"] = {
                         "name": model.name,

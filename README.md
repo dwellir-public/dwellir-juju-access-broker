@@ -165,9 +165,21 @@ On Juju 3.6, `show-model` may contact the model's cloud API. If that API is unre
 
 The broker uses a dedicated controller `superuser` account and keeps its Juju credentials private. Controller models, models owned by `admin`, the broker’s own Juju account, Juju `admin`, and `everyone@external` are always protected. Administrators manage controller users and controller login access separately. [Broker security documentation](https://github.com/dwellir-public/dwellir-juju-access-broker/blob/HEAD/SECURITY.md)
 
+Each `[[subjects]]` entry can set `deny_model_patterns` to exclude
+`controller:owner/model` globs from its `model_patterns` allowlist. Denials win
+over allowances and affect only that subject. For example,
+`model_patterns = ["tor:*"]` with
+`deny_model_patterns = ["tor:*/observability-*"]` permits new Tor models but
+excludes matching observability models. The global `[blacklist]` still applies
+to every subject. Changing a subject's denials withdraws its existing leases
+on the next reconciliation sweep.
+
 The MCP tools are `request_access`, `renew_access`, `release_access`, `my_leases`, and `diagnostics`.
 
 ## Deploy and configure the broker
+
+All standalone TOML fields, defaults, and policy precedence are listed in the
+[configuration reference](https://github.com/dwellir-public/dwellir-juju-access-broker/blob/HEAD/CONFIGURATION.md).
 
 For a source deployment, start in the broker repository. Copy `config.example.toml` to a private `config.toml` and replace the example controller, user, and model values. The example policy allows a five-minute `read` lease on one model. Give the dedicated broker login controller `superuser` access and keep a private `JUJU_DATA` directory and password file per controller for session renewal. [Example server configuration](https://github.com/dwellir-public/dwellir-juju-access-broker/blob/HEAD/config.example.toml)
 

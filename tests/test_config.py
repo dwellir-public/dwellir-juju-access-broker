@@ -97,6 +97,53 @@ def test_admin_owned_models_are_protected_by_default(tmp_path: Path) -> None:
         )
 
 
+def test_subject_model_deny_does_not_restrict_other_subjects(tmp_path: Path) -> None:
+    path = config_file(
+        tmp_path,
+        'deny_model_patterns = ["example-controller:operator/monitoring-*"]',
+    )
+    path.write_text(
+        path.read_text().replace(
+            'model_patterns = ["example-controller:operator/*"]',
+            'model_patterns = ["example-controller:*"]',
+        )
+        + '\n[[subjects]]\nname = "other"\ncontrollers = ["example-controller"]\n'
+        + 'model_patterns = ["example-controller:*"]\nroles = ["read"]\n'
+        + "max_ttl_seconds = 300\n"
+    )
+    config = load_config(path)
+    for model in ("operator/workload", "new-owner/new-workload"):
+        config.authorize(
+            "operator", "example-controller", "reader", model, "uuid", False, "read", 30
+        )
+    with pytest.raises(PermissionError, match="Model is outside requester policy"):
+        config.authorize(
+            "operator",
+            "example-controller",
+            "reader",
+            "operator/monitoring-prod",
+            "uuid",
+            False,
+            "read",
+            30,
+        )
+    config.authorize(
+        "other",
+        "example-controller",
+        "reader",
+        "operator/monitoring-prod",
+        "uuid",
+        False,
+        "read",
+        30,
+    )
+
+
+def test_subject_model_deny_requires_controller_prefix(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="Denied model patterns must include"):
+        load_config(config_file(tmp_path, 'deny_model_patterns = ["monitoring-*"]'))
+
+
 @pytest.mark.parametrize(
     "user", ["admin", "admin@local", "access-broker", "access-broker@local", "everyone@external"]
 )

@@ -248,6 +248,28 @@ def test_deny_users_overrides_wildcard_and_policy_withdrawal(setup) -> None:
     assert juju.roles["second-user"] == "none"
 
 
+def test_subject_model_deny_blocks_diagnostics_and_withdraws_lease(setup) -> None:
+    broker, juju, store = setup
+    lease = request(broker, "deny-model-lease")
+    policy = broker.config.subjects["example-reader"]
+    broker.config = replace(
+        broker.config,
+        subjects={
+            "example-reader": replace(
+                policy, deny_model_patterns=("example-controller:operator/example-*",)
+            )
+        },
+    )
+    with pytest.raises(PermissionError, match="Model is outside requester policy"):
+        request(broker, "deny-model-new")
+    with pytest.raises(PermissionError, match="Model is outside requester policy"):
+        broker.diagnostics("example-reader", "example-controller", "operator/example-model")
+    broker.reconcile()
+    assert store.get_lease(lease["lease_id"])["state"] == "closed"
+    assert juju.roles["example-reader"] == "none"
+    assert any(event["event"] == "lease_policy_withdrawn" for event in store.audit_after(0))
+
+
 def test_admin_is_policy_bound_and_overlaps_lower_roles(setup) -> None:
     broker, juju, _ = setup
     with pytest.raises(PermissionError, match="outside requester policy"):

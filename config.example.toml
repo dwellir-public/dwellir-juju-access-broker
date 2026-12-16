@@ -28,6 +28,8 @@ allow_users = ["example-user"]
 deny_users = []
 controllers = ["example-controller"]
 model_patterns = ["example-controller:operator/example-model"]
+# Optional subject-specific exclusions from model_patterns; use controller-qualified globs.
+deny_model_patterns = []
 roles = ["read"]
 max_ttl_seconds = 300
 allow_forever = false

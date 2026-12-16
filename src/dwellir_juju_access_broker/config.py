@@ -35,6 +35,7 @@ SUBJECT_KEYS = frozenset(
         "deny_users",
         "controllers",
         "model_patterns",
+        "deny_model_patterns",
         "roles",
         "max_ttl_seconds",
         "allow_forever",
@@ -60,6 +61,15 @@ class SubjectPolicy:
     roles: frozenset[str]
     max_ttl_seconds: int
     allow_forever: bool = False
+    deny_model_patterns: tuple[str, ...] = ()
+
+    def permits_model(self, full_name: str) -> bool:
+        """Apply subject model denials after the positive allow patterns."""
+        allowed = any(fnmatch.fnmatchcase(full_name, pattern) for pattern in self.model_patterns)
+        denied = any(
+            fnmatch.fnmatchcase(full_name, pattern) for pattern in self.deny_model_patterns
+        )
+        return allowed and not denied
 
 
 @dataclass(frozen=True)
@@ -117,7 +127,7 @@ class Config:
             raise PermissionError("Model is protected")
         if controller not in policy.controllers or role not in policy.roles:
             raise PermissionError("Controller or role is outside requester policy")
-        if not any(fnmatch.fnmatchcase(full_name, pattern) for pattern in policy.model_patterns):
+        if not policy.permits_model(full_name):
             raise PermissionError("Model is outside requester policy")
         if ttl_seconds is None:
             if not policy.allow_forever:
@@ -203,11 +213,14 @@ def load_config(path: Path) -> Config:
         allowed = frozenset(_strings(item.get("controllers"), "controllers"))
         roles = frozenset(_strings(item.get("roles"), "roles"))
         patterns = _strings(item.get("model_patterns"), "model_patterns")
+        denied_patterns = _strings(item.get("deny_model_patterns", []), "deny_model_patterns")
         ttl = item.get("max_ttl_seconds")
         if not allowed or not allowed <= controllers.keys() or not roles or not roles <= ROLES:
             raise ValueError("Invalid subject controller or role policy")
         if not patterns or not all(":" in pattern for pattern in patterns):
             raise ValueError("Model patterns must include a controller prefix")
+        if not all(":" in pattern for pattern in denied_patterns):
+            raise ValueError("Denied model patterns must include a controller prefix")
         if not isinstance(ttl, int) or not 1 <= ttl <= 86400:
             raise ValueError("max_ttl_seconds must be between 1 and 86400")
         subjects[name] = SubjectPolicy(
@@ -219,6 +232,7 @@ def load_config(path: Path) -> Config:
             roles,
             ttl,
             item.get("allow_forever", False) is True,
+            denied_patterns,
         )
     if not subjects:
         raise ValueError("At least one subject is required")

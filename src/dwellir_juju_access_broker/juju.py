@@ -16,6 +16,10 @@ class JujuError(RuntimeError):
     pass
 
 
+class AccessVerificationUnavailable(JujuError):
+    """The broker could not read a recipient's current model role."""
+
+
 JUJU_COMMAND_TIMEOUT = 20
 
 
@@ -129,13 +133,16 @@ class JujuClient:
         `juju models --user` omits access levels for external users. A controller
         superuser can inspect grants with `show-model` without a model grant.
         """
-        with self.locks[model.controller]:
-            raw = self._run(
-                model.controller,
-                "show-model",
-                f"{model.controller}:{model.name}",
-                "--format=json",
-            )
+        try:
+            with self.locks[model.controller]:
+                raw = self._run(
+                    model.controller,
+                    "show-model",
+                    f"{model.controller}:{model.name}",
+                    "--format=json",
+                )
+        except JujuError as exc:
+            raise AccessVerificationUnavailable(str(exc)) from exc
         try:
             entries = json.loads(raw)
             if not isinstance(entries, dict) or len(entries) != 1:

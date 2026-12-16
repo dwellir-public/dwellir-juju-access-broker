@@ -11,7 +11,7 @@ import uuid
 from typing import Any
 
 from .config import Config
-from .juju import JujuClient, JujuError
+from .juju import AccessVerificationUnavailable, JujuClient, JujuError
 from .store import Store
 
 RANK = {"none": 0, "read": 1, "write": 2, "admin": 3}
@@ -141,6 +141,21 @@ class Broker:
                         detail={"error": str(exc)[:300]},
                     )
                 return self._summary(self.store.get_lease(lease_id))
+            except AccessVerificationUnavailable as exc:
+                self.store.audit(
+                    "access_verification_unavailable",
+                    subject=subject,
+                    key_id=key_id,
+                    detail={
+                        "request_id": request_id,
+                        "controller": controller,
+                        "model": model_name,
+                        "juju_user": juju_user,
+                        "role": role,
+                        "error": str(exc)[:300],
+                    },
+                )
+                raise
             except (PermissionError, ValueError, ConflictError, JujuError) as exc:
                 self.store.audit(
                     "lease_denied",

@@ -4,11 +4,12 @@ import time
 from dataclasses import replace
 from pathlib import Path
 
+import pytest
 from starlette.testclient import TestClient
 
 from dwellir_juju_access_broker.broker import Broker
 from dwellir_juju_access_broker.config import Config, ControllerConfig, SubjectPolicy
-from dwellir_juju_access_broker.juju import ModelRef
+from dwellir_juju_access_broker.juju import AccessVerificationUnavailable, ModelRef
 from dwellir_juju_access_broker.server import create_app
 from dwellir_juju_access_broker.store import Store
 
@@ -24,6 +25,17 @@ class UnregisteredJuju:
 
     def require_registered_user(self, controller: str, juju_user: str) -> None:
         raise PermissionError("Juju user is not registered with controller login access")
+
+
+class UnavailableRoleCheckJuju:
+    def resolve_model(self, controller: str, model_name: str) -> ModelRef:
+        return ModelRef(controller, model_name, "model-123", False)
+
+    def require_registered_user(self, controller: str, juju_user: str) -> None:
+        pass
+
+    def current_access(self, model: ModelRef, juju_user: str) -> str:
+        raise AccessVerificationUnavailable("Juju show-model timed out after 20s")
 
 
 def test_mcp_requires_a_valid_bearer_key(tmp_path: Path) -> None:
@@ -123,7 +135,21 @@ def test_app_start_removes_keys_for_subjects_missing_from_policy(tmp_path: Path)
     assert len([event for event in store.audit_after(0) if event["event"] == "key_removed"]) == 2
 
 
-def test_request_reports_missing_controller_user(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("juju", "recipient", "expected_message", "audit_event"),
+    [
+        (UnregisteredJuju(), "typo@external", "not registered with controller", "lease_denied"),
+        (
+            UnavailableRoleCheckJuju(),
+            "operator@external",
+            "Access verification unavailable",
+            "access_verification_unavailable",
+        ),
+    ],
+)
+def test_request_reports_access_preflight_failure(
+    tmp_path: Path, juju, recipient: str, expected_message: str, audit_event: str
+) -> None:
     store = Store(tmp_path / "private" / "broker.sqlite3")
     store.initialize()
     policy = SubjectPolicy(
@@ -148,7 +174,7 @@ def test_request_reports_missing_controller_user(tmp_path: Path) -> None:
         blacklist_uuids=frozenset(),
     )
     _, token = store.create_key("operator", "operator-client")
-    app = create_app(config, store, Broker(config, store, UnregisteredJuju()))
+    app = create_app(config, store, Broker(config, store, juju))
     message = {
         "jsonrpc": "2.0",
         "id": 1,
@@ -158,7 +184,7 @@ def test_request_reports_missing_controller_user(tmp_path: Path) -> None:
             "arguments": {
                 "request_id": "missing-user-001",
                 "controller": "example-controller",
-                "recipient_user": "typo@external",
+                "recipient_user": recipient,
                 "model": "operator/example-model",
                 "role": "read",
                 "reason": "Check enrollment",
@@ -173,7 +199,16 @@ def test_request_reports_missing_controller_user(tmp_path: Path) -> None:
     with TestClient(app, base_url="http://127.0.0.1:8765") as client:
         result = client.post("/mcp", json=message, headers=headers).json()["result"]
     assert result["isError"] is True
-    assert "not registered with controller login access" in result["content"][0]["text"]
+    assert expected_message in result["content"][0]["text"]
+    assert store.leases_for_subject("operator", 0) == []
+    events = [event for event in store.audit_after(0) if event["event"] == audit_event]
+    assert len(events) == 1
+    if audit_event == "access_verification_unavailable":
+        assert "No broker lease or grant was issued" in result["content"][0]["text"]
+        assert "model administrator or controller superuser" in result["content"][0]["text"]
+        assert events[0]["detail"]["request_id"] == "missing-user-001"
+        assert "show-model timed out" in events[0]["detail"]["error"]
+        assert not any(event["event"] == "lease_denied" for event in store.audit_after(0))
 
 
 def test_failed_reconciliation_keeps_worker_alive_and_degrades_health(tmp_path: Path) -> None:

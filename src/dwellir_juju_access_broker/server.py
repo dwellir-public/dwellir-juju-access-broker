@@ -21,6 +21,7 @@ from . import __version__
 from .broker import Broker
 from .config import Config
 from .duration import parse_ttl
+from .juju import AccessVerificationUnavailable
 from .metrics import render_metrics
 from .store import Store
 
@@ -123,6 +124,13 @@ def create_app(config: Config, store: Store, broker: Broker):
                 reason=reason,
                 ttl_seconds=parse_ttl(ttl),
             )
+        except AccessVerificationUnavailable as exc:
+            raise ToolError(
+                f"Access verification unavailable for {controller}:{model} "
+                f"(request {request_id}). No broker lease or grant was issued. "
+                "If you already have model access, use your Juju client. "
+                "Otherwise ask a model administrator or controller superuser for a direct grant."
+            ) from exc
         except (PermissionError, ValueError) as exc:
             raise ToolError(str(exc)) from exc
 

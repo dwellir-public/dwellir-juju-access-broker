@@ -6,7 +6,12 @@ from pathlib import Path
 import pytest
 
 from dwellir_juju_access_broker.config import Config, ControllerConfig, SubjectPolicy
-from dwellir_juju_access_broker.juju import JujuClient, JujuError
+from dwellir_juju_access_broker.juju import (
+    AccessVerificationUnavailable,
+    JujuClient,
+    JujuError,
+    ModelRef,
+)
 
 
 @pytest.mark.parametrize(
@@ -92,3 +97,7 @@ def test_timeout_names_the_juju_command(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(subprocess, "run", timeout)
     with pytest.raises(JujuError, match="Juju show-model timed out for tor after 20s"):
         JujuClient(config)._execute("tor", {}, "show-model", "tor:owner/model")
+    model = ModelRef("tor", "owner/model", "model-123", False)
+    with pytest.raises(AccessVerificationUnavailable) as failure:
+        JujuClient(config).current_access(model, "sample")
+    assert isinstance(failure.value.__cause__, JujuError)

@@ -350,6 +350,23 @@ def test_key_revocation_closes_leases(setup) -> None:
     assert juju.roles["example-reader"] == "none"
 
 
+def test_renewed_lease_survives_reconcile_within_policy(setup) -> None:
+    broker, juju, store = setup
+    lease = request(broker, "renew-0001", ttl=3600)
+    with store.connect() as db:
+        db.execute(
+            "UPDATE leases SET issued_at=? WHERE lease_id=?",
+            (time.time() - 600, lease["lease_id"]),
+        )
+    renewed = broker.renew(
+        subject="example-reader", key_id="key-1", lease_id=lease["lease_id"], ttl_seconds=3600
+    )
+    assert renewed["state"] == "active"
+    broker.reconcile()
+    assert store.get_lease(lease["lease_id"])["state"] == "active"
+    assert juju.roles["example-reader"] == "read"
+
+
 def test_policy_withdrawal_releases_existing_lease(setup) -> None:
     broker, juju, store = setup
     key_id, token = store.create_key("example-reader", "withdrawn-client")

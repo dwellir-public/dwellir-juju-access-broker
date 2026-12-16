@@ -81,7 +81,14 @@ class Broker:
                 observed = self.juju.current_access(model, juju_user)
                 if target is None:
                     if observed != "none":
-                        raise ConflictError("Access already exists outside broker ownership")
+                        raise ConflictError(
+                            f"Recipient {juju_user} already has {observed} access to "
+                            f"{controller}:{model.name} outside broker ownership. "
+                            "No lease was created. Check jab's recipient_user default or "
+                            "pass --recipient-user. The account can use its existing Juju "
+                            "access; ask an administrator to review the grant if a broker "
+                            "lease is needed."
+                        )
                     self.store.put_target(controller, model.uuid, model.name, juju_user, "none")
                 elif observed != target["expected_role"]:
                     self._conflict(target, observed)

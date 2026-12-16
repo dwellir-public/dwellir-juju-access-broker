@@ -38,6 +38,11 @@ class UnavailableRoleCheckJuju:
         raise AccessVerificationUnavailable("Juju show-model timed out after 20s")
 
 
+class ExistingAccessJuju(UnavailableRoleCheckJuju):
+    def current_access(self, model: ModelRef, juju_user: str) -> str:
+        return "admin"
+
+
 def test_mcp_requires_a_valid_bearer_key(tmp_path: Path) -> None:
     store = Store(tmp_path / "private" / "broker.sqlite3")
     store.initialize()
@@ -145,6 +150,12 @@ def test_app_start_removes_keys_for_subjects_missing_from_policy(tmp_path: Path)
             "Access verification unavailable",
             "access_verification_unavailable",
         ),
+        (
+            ExistingAccessJuju(),
+            "existing@external",
+            "Recipient existing@external already has admin access",
+            "lease_denied",
+        ),
     ],
 )
 def test_request_reports_access_preflight_failure(
@@ -209,6 +220,9 @@ def test_request_reports_access_preflight_failure(
         assert events[0]["detail"]["request_id"] == "missing-user-001"
         assert "show-model timed out" in events[0]["detail"]["error"]
         assert not any(event["event"] == "lease_denied" for event in store.audit_after(0))
+    if recipient == "existing@external":
+        assert "--recipient-user" in result["content"][0]["text"]
+        assert "No lease was created" in result["content"][0]["text"]
 
 
 def test_failed_reconciliation_keeps_worker_alive_and_degrades_health(tmp_path: Path) -> None:

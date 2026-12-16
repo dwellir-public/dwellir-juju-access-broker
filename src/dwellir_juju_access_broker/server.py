@@ -18,7 +18,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, PlainTextResponse
 
 from . import __version__
-from .broker import Broker
+from .broker import Broker, ConflictError
 from .config import Config
 from .duration import parse_ttl
 from .juju import AccessVerificationUnavailable
@@ -131,7 +131,7 @@ def create_app(config: Config, store: Store, broker: Broker):
                 "If you already have model access, use your Juju client. "
                 "Otherwise ask a model administrator or controller superuser for a direct grant."
             ) from exc
-        except (PermissionError, ValueError) as exc:
+        except (PermissionError, ValueError, ConflictError) as exc:
             raise ToolError(str(exc)) from exc
 
     @mcp.tool(description="Extend one active timed lease within the caller's policy.")

@@ -143,11 +143,11 @@ def _parser() -> argparse.ArgumentParser:
     diagnose = commands.add_parser("diagnose")
     diagnose.add_argument("model", nargs="?")
     diagnose.add_argument("--controller")
-    feedback = commands.add_parser("feedback")
-    feedback.add_argument("message", help="Bug report, friction note, or feature request")
-    feedback.add_argument("--category", choices=FEEDBACK_CATEGORIES, default="other")
-    feedback.add_argument("--tool", help="Broker tool involved, if any")
-    feedback.add_argument("--severity", choices=FEEDBACK_SEVERITIES, default="medium")
+    linear_feedback = commands.add_parser("linear-feedback")
+    linear_feedback.add_argument("message", help="Bug report, friction note, or feature request")
+    linear_feedback.add_argument("--category", choices=FEEDBACK_CATEGORIES, default="other")
+    linear_feedback.add_argument("--tool", help="Broker tool involved, if any")
+    linear_feedback.add_argument("--severity", choices=FEEDBACK_SEVERITIES, default="medium")
     return parser
 
 
@@ -240,7 +240,7 @@ def main() -> None:
             _show_lease(
                 call_tool(config.url, config.token_file, tool, arguments), expected, args.utc
             )
-        elif args.command == "feedback":
+        elif args.command == "linear-feedback":
             arguments: dict[str, object] = {
                 "message": args.message,
                 "category": args.category,

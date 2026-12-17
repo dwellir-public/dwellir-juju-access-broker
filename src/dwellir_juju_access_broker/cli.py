@@ -50,8 +50,8 @@ def _parser() -> argparse.ArgumentParser:
     audit = commands.add_parser("audit")
     audit.add_argument("--last", type=int, default=20)
     audit.add_argument("--follow", action="store_true")
-    feedback = commands.add_parser("feedback")
-    feedback.add_argument("--last", type=int, default=20)
+    linear_feedback = commands.add_parser("linear-feedback")
+    linear_feedback.add_argument("--last", type=int, default=20)
     commands.add_parser("serve")
     return parser
 
@@ -104,7 +104,7 @@ def main() -> None:
         print(f"Initialized private broker database: {config.database}")
     elif args.command == "audit":
         _show_audit(store, args.last, args.follow)
-    elif args.command == "feedback":
+    elif args.command == "linear-feedback":
         try:
             _show_feedback(store, args.last)
         except ValueError as exc:

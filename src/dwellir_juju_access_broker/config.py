@@ -30,10 +30,10 @@ SERVER_KEYS = frozenset(
     }
 )
 CONTROLLER_KEYS = frozenset({"juju_data", "password_file", "login_user"})
-FEEDBACK_KEYS = frozenset({"enabled", "max_per_hour", "linear"})
-LINEAR_FEEDBACK_KEYS = frozenset(
+LINEAR_FEEDBACK_ROUTING_KEYS = frozenset(
     {"api_key_file", "api_url", "team_id", "project_id", "assignee_id", "label_ids", "state_id"}
 )
+LINEAR_FEEDBACK_KEYS = frozenset({"enabled", "max_per_hour"}) | LINEAR_FEEDBACK_ROUTING_KEYS
 SUBJECT_KEYS = frozenset(
     {
         "name",
@@ -111,7 +111,7 @@ class Config:
     audit_log: Path | None = None
     audit_public_read: bool = False
     missing_controller_denies: tuple[str, ...] = ()
-    feedback: FeedbackConfig | None = None
+    linear_feedback: FeedbackConfig | None = None
 
     def protected_user(self, controller: str, juju_user: str) -> bool:
         """Never let this broker change its own login or Juju's admin account."""
@@ -197,7 +197,7 @@ def _optional_linear_id(value: object, field: str) -> str | None:
 
 def check_linear_api_url(value: object) -> str:
     if not isinstance(value, str):
-        raise TypeError("feedback.linear.api_url must be a URL")
+        raise TypeError("linear_feedback.api_url must be a URL")
     url = urlsplit(value)
     if (
         not url.hostname
@@ -210,44 +210,36 @@ def check_linear_api_url(value: object) -> str:
             or (url.scheme == "http" and url.hostname in {"127.0.0.1", "localhost"})
         )
     ):
-        raise ValueError("feedback.linear.api_url must be HTTPS or loopback HTTP")
+        raise ValueError("linear_feedback.api_url must be HTTPS or loopback HTTP")
     return value
 
 
-def _load_feedback(raw: object) -> FeedbackConfig | None:
+def _load_linear_feedback(raw: object) -> FeedbackConfig | None:
     if raw is None:
         return None
-    item = _known_keys(raw, FEEDBACK_KEYS, "feedback")
+    item = _known_keys(raw, LINEAR_FEEDBACK_KEYS, "linear_feedback")
     enabled = item.get("enabled", True)
     if not isinstance(enabled, bool):
-        raise ValueError("feedback.enabled must be boolean")
+        raise ValueError("linear_feedback.enabled must be boolean")
     max_per_hour = item.get("max_per_hour", 20)
     if type(max_per_hour) is not int or not 1 <= max_per_hour <= 1000:
-        raise ValueError("feedback.max_per_hour must be between 1 and 1000")
-    linear_raw = item.get("linear")
+        raise ValueError("linear_feedback.max_per_hour must be between 1 and 1000")
     linear: LinearFeedbackConfig | None = None
-    if linear_raw is not None:
-        linear_item = _known_keys(linear_raw, LINEAR_FEEDBACK_KEYS, "feedback.linear")
+    if any(key in item for key in LINEAR_FEEDBACK_ROUTING_KEYS):
         label_ids = tuple(
             dict.fromkeys(
-                _linear_id(label, "feedback.linear.label_ids")
-                for label in _strings(linear_item.get("label_ids", []), "feedback.linear.label_ids")
+                _linear_id(label, "linear_feedback.label_ids")
+                for label in _strings(item.get("label_ids", []), "linear_feedback.label_ids")
             )
         )
         linear = LinearFeedbackConfig(
-            api_key_file=_absolute_path(
-                linear_item.get("api_key_file"), "feedback.linear.api_key_file"
-            ),
-            team_id=_linear_id(linear_item.get("team_id"), "feedback.linear.team_id"),
-            api_url=check_linear_api_url(linear_item.get("api_url", DEFAULT_LINEAR_API_URL)),
-            project_id=_optional_linear_id(
-                linear_item.get("project_id"), "feedback.linear.project_id"
-            ),
-            assignee_id=_optional_linear_id(
-                linear_item.get("assignee_id"), "feedback.linear.assignee_id"
-            ),
+            api_key_file=_absolute_path(item.get("api_key_file"), "linear_feedback.api_key_file"),
+            team_id=_linear_id(item.get("team_id"), "linear_feedback.team_id"),
+            api_url=check_linear_api_url(item.get("api_url", DEFAULT_LINEAR_API_URL)),
+            project_id=_optional_linear_id(item.get("project_id"), "linear_feedback.project_id"),
+            assignee_id=_optional_linear_id(item.get("assignee_id"), "linear_feedback.assignee_id"),
             label_ids=label_ids,
-            state_id=_optional_linear_id(linear_item.get("state_id"), "feedback.linear.state_id"),
+            state_id=_optional_linear_id(item.get("state_id"), "linear_feedback.state_id"),
         )
     return FeedbackConfig(enabled=enabled, max_per_hour=max_per_hour, linear=linear)
 
@@ -255,7 +247,7 @@ def _load_feedback(raw: object) -> FeedbackConfig | None:
 def load_config(path: Path) -> Config:
     data = _known_keys(
         tomllib.loads(path.read_text()),
-        frozenset({"server", "controllers", "subjects", "blacklist", "feedback"}),
+        frozenset({"server", "controllers", "subjects", "blacklist", "linear_feedback"}),
         "config",
     )
     server = _known_keys(data.get("server", {}), SERVER_KEYS, "server")
@@ -370,7 +362,7 @@ def load_config(path: Path) -> Config:
     audit_public_read = server.get("audit_public_read", False)
     if not isinstance(audit_public_read, bool):
         raise ValueError("audit_public_read must be boolean")
-    feedback = _load_feedback(data.get("feedback"))
+    linear_feedback = _load_linear_feedback(data.get("linear_feedback"))
     return Config(
         database=database,
         juju_bin=_absolute_path(server.get("juju_bin", "/usr/local/bin/juju"), "server.juju_bin"),
@@ -385,5 +377,5 @@ def load_config(path: Path) -> Config:
         audit_log=audit_log,
         audit_public_read=audit_public_read,
         missing_controller_denies=missing_names,
-        feedback=feedback,
+        linear_feedback=linear_feedback,
     )

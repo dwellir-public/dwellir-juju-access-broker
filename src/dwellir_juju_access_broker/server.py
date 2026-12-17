@@ -71,8 +71,8 @@ def create_app(config: Config, store: Store, broker: Broker):
     issuer = f"{parts.scheme}://{parts.netloc}/"
     sweep_failed = False
     active_feedback = (
-        FeedbackService(config.feedback, store)
-        if config.feedback is not None and config.feedback.enabled
+        FeedbackService(config.linear_feedback, store)
+        if config.linear_feedback is not None and config.linear_feedback.enabled
         else None
     )
 

@@ -86,7 +86,7 @@ def _make_server(
         subjects={"operator": policy},
         blacklist_names=(),
         blacklist_uuids=frozenset(),
-        feedback=feedback,
+        linear_feedback=feedback,
     )
     _, token = store.create_key("operator", "agent-key")
     app = create_app(config, store, Broker(config, store, FailingUserJuju()))
@@ -123,18 +123,19 @@ def _start_linear_stub(
 
 
 def test_load_config_feedback_settings_and_validation(tmp_path: Path) -> None:
-    assert load_config(_base_config_toml(tmp_path)).feedback is None
+    assert load_config(_base_config_toml(tmp_path)).linear_feedback is None
+
+    local_only = load_config(_base_config_toml(tmp_path, "[linear_feedback]\nenabled = true\n"))
+    assert local_only.linear_feedback == FeedbackConfig(enabled=True, max_per_hour=20, linear=None)
 
     key_file = tmp_path / "linear.key"
     loaded = load_config(
         _base_config_toml(
             tmp_path,
             f"""
-[feedback]
+[linear_feedback]
 enabled = true
 max_per_hour = 15
-
-[feedback.linear]
 api_key_file = "{key_file}"
 team_id = "11111111-1111-1111-1111-111111111111"
 project_id = "22222222-2222-2222-2222-222222222222"
@@ -144,7 +145,7 @@ state_id = "state-1"
 """,
         )
     )
-    assert loaded.feedback == FeedbackConfig(
+    assert loaded.linear_feedback == FeedbackConfig(
         enabled=True,
         max_per_hour=15,
         linear=LinearFeedbackConfig(
@@ -159,13 +160,14 @@ state_id = "state-1"
     )
 
     for bad_extra in (
-        "[feedback]\nunknown_option = 1\n",
-        "[feedback]\nmax_per_hour = 0\n",
-        "[feedback]\nmax_per_hour = true\n",
-        '[feedback.linear]\napi_key_file = "relative.key"\nteam_id = "team-1"\n',
-        f'[feedback.linear]\napi_key_file = "{key_file}"\nteam_id = "team-1"\n'
+        "[linear_feedback]\nunknown_option = 1\n",
+        "[linear_feedback]\nmax_per_hour = 0\n",
+        "[linear_feedback]\nmax_per_hour = true\n",
+        '[linear_feedback]\nproject_id = "proj-without-key"\n',
+        '[linear_feedback]\napi_key_file = "relative.key"\nteam_id = "team-1"\n',
+        f'[linear_feedback]\napi_key_file = "{key_file}"\nteam_id = "team-1"\n'
         'api_url = "http://api.linear.app/graphql"\n',
-        f'[feedback.linear]\napi_key_file = "{key_file}"\nteam_id = "bad id!"\n',
+        f'[linear_feedback]\napi_key_file = "{key_file}"\nteam_id = "bad id!"\n',
     ):
         with pytest.raises(ValueError):
             load_config(_base_config_toml(tmp_path, bad_extra))
@@ -572,7 +574,14 @@ def test_cli_feedback_listing_and_jab_submission(tmp_path: Path, monkeypatch, ca
     monkeypatch.setattr(
         sys,
         "argv",
-        ["dwellir-juju-access-broker", "--config", str(broker_config), "feedback", "--last", "10"],
+        [
+            "dwellir-juju-access-broker",
+            "--config",
+            str(broker_config),
+            "linear-feedback",
+            "--last",
+            "10",
+        ],
     )
     cli.main()
     listed = json.loads(capsys.readouterr().out)
@@ -598,7 +607,7 @@ def test_cli_feedback_listing_and_jab_submission(tmp_path: Path, monkeypatch, ca
             "jab",
             "--config",
             str(config_file),
-            "feedback",
+            "linear-feedback",
             "Confusing TTL error",
             "--category",
             "confusing_output",

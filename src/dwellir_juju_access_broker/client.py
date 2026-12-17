@@ -38,11 +38,11 @@ def _parser() -> argparse.ArgumentParser:
     diagnose = commands.add_parser("diagnose")
     diagnose.add_argument("--controller")
     diagnose.add_argument("--model")
-    feedback = commands.add_parser("feedback")
-    feedback.add_argument("--message", required=True)
-    feedback.add_argument("--category", choices=FEEDBACK_CATEGORIES, default="other")
-    feedback.add_argument("--tool")
-    feedback.add_argument("--severity", choices=FEEDBACK_SEVERITIES, default="medium")
+    linear_feedback = commands.add_parser("linear-feedback")
+    linear_feedback.add_argument("--message", required=True)
+    linear_feedback.add_argument("--category", choices=FEEDBACK_CATEGORIES, default="other")
+    linear_feedback.add_argument("--tool")
+    linear_feedback.add_argument("--severity", choices=FEEDBACK_SEVERITIES, default="medium")
     return parser
 
 
@@ -134,7 +134,7 @@ def main() -> None:
     elif args.command == "diagnose":
         name = "diagnostics"
         arguments = {"controller": args.controller, "model": args.model}
-    elif args.command == "feedback":
+    elif args.command == "linear-feedback":
         name = "submit_feedback"
         arguments = {
             "message": args.message,

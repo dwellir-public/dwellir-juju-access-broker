@@ -34,7 +34,7 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run pytest -q
       - run: uv build
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: python-distributions
           path: dist/

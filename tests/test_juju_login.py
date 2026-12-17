@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import subprocess
 from pathlib import Path
 
@@ -101,3 +102,34 @@ def test_timeout_names_the_juju_command(tmp_path: Path, monkeypatch) -> None:
     with pytest.raises(AccessVerificationUnavailable) as failure:
         JujuClient(config).current_access(model, "sample")
     assert isinstance(failure.value.__cause__, JujuError)
+
+
+def test_model_uuid_inventory_distinguishes_removed_and_renamed(
+    tmp_path: Path, monkeypatch
+) -> None:
+    config = Config(
+        database=tmp_path / "db",
+        juju_bin=Path("/snap/bin/juju"),
+        host="127.0.0.1",
+        port=8765,
+        resource_url="http://127.0.0.1:8765/mcp",
+        reconcile_seconds=30,
+        controllers={"tor": ControllerConfig("tor", tmp_path)},
+        subjects={},
+        blacklist_names=(),
+        blacklist_uuids=frozenset(),
+    )
+    client = JujuClient(config)
+    inventory = {"models": [{"name": "owner/renamed", "model-uuid": "model-123"}]}
+    monkeypatch.setattr(client, "_run", lambda *_args: json.dumps(inventory))
+
+    assert client.model_by_uuid("tor", "model-123") == ModelRef(
+        "tor", "owner/renamed", "model-123", False
+    )
+    assert client.model_by_uuid("tor", "removed-456") is None
+    with pytest.raises(ValueError, match="not found uniquely"):
+        client.resolve_model("tor", "owner/old-name")
+
+    inventory["models"] = "invalid"
+    with pytest.raises(JujuError, match="Could not parse Juju model inventory"):
+        client.model_by_uuid("tor", "model-123")

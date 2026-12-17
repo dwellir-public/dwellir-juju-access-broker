@@ -19,12 +19,21 @@ class FakeJuju:
         self.registered_users = {"example-reader", "second-user"}
         self.fail_change = False
         self.offline = False
+        self.removed = False
 
     def resolve_model(self, controller: str, model_name: str) -> ModelRef:
         if self.offline:
             raise JujuError("controller unavailable")
-        assert (controller, model_name) == (self.model.controller, self.model.name)
+        if self.removed or model_name != self.model.name:
+            raise ValueError("Model was not found uniquely on this controller")
+        assert controller == self.model.controller
         return self.model
+
+    def model_by_uuid(self, controller: str, model_uuid: str) -> ModelRef | None:
+        if self.offline:
+            raise JujuError("controller unavailable")
+        assert controller == self.model.controller
+        return self.model if not self.removed and model_uuid == self.model.uuid else None
 
     def current_access(self, model: ModelRef, user: str) -> str:
         assert model == self.model
@@ -424,6 +433,74 @@ def test_controller_outage_degrades_health_until_reconciled(setup) -> None:
     juju.offline = False
     broker.reconcile()
     assert broker.unhealthy_targets() == 0
+
+
+def test_removed_model_closes_lease_without_juju_revoke(setup) -> None:
+    broker, juju, store = setup
+    lease = request(broker, "removed-model-001", role="write")
+    store.update_expiry(lease["lease_id"], time.time() - 1)
+    juju.removed = True
+
+    broker.reconcile()
+
+    assert store.get_lease(lease["lease_id"])["state"] == "closed"
+    assert store.get_target("example-controller", "model-123", "example-reader") is None
+    assert broker.unhealthy_targets() == 0
+    assert juju.roles["example-reader"] == "write"  # No command against a removed model.
+    events = store.audit_after(0)
+    closed = next(event for event in events if event["event"] == "lease_closed_model_removed")
+    assert closed["lease_id"] == lease["lease_id"]
+    assert closed["detail"]["model_uuid"] == "model-123"
+    assert any(event["event"] == "target_model_removed" for event in events)
+    assert not any(event["event"] == "release_verified" for event in events)
+    assert broker.list_leases("example-reader", recent_closed=1)[0]["closed_at"] is not None
+
+
+def test_removed_model_closes_pending_release(setup) -> None:
+    broker, juju, store = setup
+    lease = request(broker, "removed-model-002")
+    juju.removed = True
+
+    result = broker.release(subject="example-reader", key_id="key-1", lease_id=lease["lease_id"])
+
+    assert result["state"] == "closed"
+    assert store.get_target("example-controller", "model-123", "example-reader") is None
+
+
+def test_controller_outage_does_not_close_removed_model_lease(setup) -> None:
+    broker, juju, store = setup
+    lease = request(broker, "removed-model-003")
+    juju.removed = True
+    juju.offline = True
+
+    broker.reconcile()
+
+    assert store.get_lease(lease["lease_id"])["state"] == "active"
+    assert broker.unhealthy_targets() == 1
+
+
+def test_renamed_model_keeps_lease_for_review(setup) -> None:
+    broker, juju, store = setup
+    lease = request(broker, "renamed-model-001")
+    juju.model = replace(juju.model, name="operator/renamed-model")
+
+    broker.reconcile()
+
+    assert store.get_lease(lease["lease_id"])["state"] == "active"
+    target = store.get_target("example-controller", "model-123", "example-reader")
+    assert target["state"] == "conflict"
+    assert broker.unhealthy_targets() == 1
+
+
+def test_recreated_model_name_does_not_keep_old_uuid_lease(setup) -> None:
+    broker, juju, store = setup
+    lease = request(broker, "recreated-model-001")
+    juju.model = replace(juju.model, uuid="replacement-456")
+
+    broker.reconcile()
+
+    assert store.get_lease(lease["lease_id"])["state"] == "closed"
+    assert store.get_target("example-controller", "model-123", "example-reader") is None
 
 
 def test_background_reconcile_rotates_idle_targets_but_checks_active_leases(

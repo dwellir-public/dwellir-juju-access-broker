@@ -237,6 +237,7 @@ the running process until its configuration is applied.
 - When a recipient already has access outside broker ownership, the request reports that recipient and role. Check `defaults.recipient_user`, `JAB_RECIPIENT_USER`, or `--recipient-user` if it is not the intended account. The broker does not replace existing grants; an administrator must review them before the broker can manage a lease.
 - `server.audit_public_read` defaults to `false`. The charm enables it while a related local Alloy collector is running. It makes the audit directory and JSONL file locally readable with modes `0755` and `0644`. SQLite, keys, controller passwords, and Juju client data stay private.
 - If a grant or release times out, check `my_leases`, `diagnostics`, and the audit log for `grant_verified` or `release_verified`. The reconciliation worker retries pending operations. MCP lease history is limited to open leases and up to ten recent closures. The complete history is available in the private SQLite database.
+- If a model is removed while it has a lease, reconciliation checks its saved UUID against the controller's full model inventory. When the UUID is gone, the broker closes its leases and retires the target without issuing a Juju revoke. `lease_closed_model_removed` and `target_model_removed` identify this outcome in the audit log; `release_verified` is reserved for a verified role change. A controller outage or model rename keeps the target open for review.
 
 ```bash
 "$BROKER" --config "$CONFIG" audit --last 20 --follow

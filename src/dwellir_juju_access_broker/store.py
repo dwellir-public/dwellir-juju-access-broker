@@ -337,6 +337,13 @@ class Store:
         with self.connect() as db:
             return db.execute("SELECT * FROM targets").fetchall()
 
+    def delete_target(self, controller: str, model_uuid: str, juju_user: str) -> None:
+        with self.connect() as db:
+            db.execute(
+                "DELETE FROM targets WHERE controller=? AND model_uuid=? AND juju_user=?",
+                (controller, model_uuid, juju_user),
+            )
+
     def get_lease(self, lease_id: str) -> sqlite3.Row | None:
         with self.connect() as db:
             return db.execute("SELECT * FROM leases WHERE lease_id=?", (lease_id,)).fetchone()
@@ -384,7 +391,9 @@ class Store:
                     """SELECT l.lease_id,l.controller,l.model_name,l.model_uuid,l.juju_user,
                           l.role,l.reason,l.issued_at,l.expires_at,l.state,
                           (SELECT MAX(a.at) FROM audit AS a
-                           WHERE a.lease_id=l.lease_id AND a.event='release_verified') AS closed_at
+                           WHERE a.lease_id=l.lease_id
+                             AND a.event IN ('release_verified','lease_closed_model_removed'))
+                          AS closed_at
                    FROM leases AS l WHERE l.subject=? AND l.state='closed'
                    ORDER BY COALESCE(closed_at, l.issued_at) DESC LIMIT ?""",
                     (subject, recent_closed),

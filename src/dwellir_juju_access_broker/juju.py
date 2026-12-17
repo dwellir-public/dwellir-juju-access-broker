@@ -108,23 +108,37 @@ class JujuClient:
     def resolve_model(self, controller: str, model_name: str) -> ModelRef:
         if controller not in self.config.controllers or not MODEL.fullmatch(model_name):
             raise ValueError("An exact owner/model on a configured controller is required")
+        matches = [model for model in self._models(controller) if model.name == model_name]
+        if len(matches) != 1:
+            raise ValueError("Model was not found uniquely on this controller")
+        return matches[0]
+
+    def model_by_uuid(self, controller: str, model_uuid: str) -> ModelRef | None:
+        """Find a model in the controller's complete inventory, including renamed models."""
+        matches = [model for model in self._models(controller) if model.uuid == model_uuid]
+        if len(matches) > 1:
+            raise JujuError("Model UUID was not unique on this controller")
+        return matches[0] if matches else None
+
+    def _models(self, controller: str) -> list[ModelRef]:
         with self.locks[controller]:
             raw = self._run(
                 controller, "models", "-c", controller, "--all", "--uuid", "--format=json"
             )
         try:
             entries = json.loads(raw)["models"]
-            matches = [item for item in entries if item.get("name") == model_name]
-            if len(matches) != 1:
-                raise ValueError("Model was not found uniquely on this controller")
-            item = matches[0]
-            return ModelRef(
-                controller,
-                item["name"],
-                item["model-uuid"],
-                item.get("is-controller") is True,
-            )
-        except (KeyError, TypeError, json.JSONDecodeError) as exc:
+            if not isinstance(entries, list):
+                raise TypeError("Invalid model inventory")
+            return [
+                ModelRef(
+                    controller,
+                    item["name"],
+                    item["model-uuid"],
+                    item.get("is-controller") is True,
+                )
+                for item in entries
+            ]
+        except (AttributeError, KeyError, TypeError, json.JSONDecodeError) as exc:
             raise JujuError("Could not parse Juju model inventory") from exc
 
     def current_access(self, model: ModelRef, juju_user: str) -> str:

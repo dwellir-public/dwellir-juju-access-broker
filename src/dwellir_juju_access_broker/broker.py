@@ -387,8 +387,16 @@ class Broker:
             return
         if self.config.protected_user(controller, juju_user):
             raise ConflictError("Broker and admin users cannot be reconciled")
-        model = self.juju.resolve_model(controller, target["model_name"])
+        try:
+            model = self.juju.resolve_model(controller, target["model_name"])
+        except ValueError:
+            if self._close_if_model_removed(target):
+                return
+            self._conflict(target, "model_renamed")
+            raise ConflictError("Model name changed while its UUID still exists") from None
         if model.uuid != model_uuid:
+            if self._close_if_model_removed(target):
+                return
             self._conflict(target, "model_identity_changed")
             raise ConflictError("Model identity changed")
         leases = self.store.leases_for_target(controller, model_uuid, juju_user)
@@ -478,6 +486,32 @@ class Broker:
                     lease_id=lease["lease_id"],
                     detail={"role": desired},
                 )
+
+    def _close_if_model_removed(self, target: Any) -> bool:
+        """Retire a target only when the controller confirms its UUID is absent."""
+        controller = target["controller"]
+        model_uuid = target["model_uuid"]
+        if self.juju.model_by_uuid(controller, model_uuid) is not None:
+            return False
+        detail = {
+            "controller": controller,
+            "model_uuid": model_uuid,
+            "model_name": target["model_name"],
+            "juju_user": target["juju_user"],
+            "previous_role": target["expected_role"],
+        }
+        for lease in self.store.leases_for_target(controller, model_uuid, target["juju_user"]):
+            self.store.set_lease_state(lease["lease_id"], "closed")
+            self.store.audit(
+                "lease_closed_model_removed",
+                subject=lease["subject"],
+                key_id=lease["key_id"],
+                lease_id=lease["lease_id"],
+                detail=detail,
+            )
+        self.store.delete_target(controller, model_uuid, target["juju_user"])
+        self.store.audit("target_model_removed", detail=detail)
+        return True
 
     @staticmethod
     def _summary(lease: Any) -> dict[str, Any]:

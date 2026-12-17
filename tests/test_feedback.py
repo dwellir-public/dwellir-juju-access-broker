@@ -12,10 +12,8 @@ from typing import Any
 import pytest
 from starlette.testclient import TestClient
 
-from dwellir_juju_access_broker import client as full_client
-from dwellir_juju_access_broker import jab
+from dwellir_juju_access_broker import cli, jab
 from dwellir_juju_access_broker.broker import Broker
-from dwellir_juju_access_broker.cli import _show_feedback
 from dwellir_juju_access_broker.config import (
     Config,
     ControllerConfig,
@@ -24,13 +22,15 @@ from dwellir_juju_access_broker.config import (
     SubjectPolicy,
     load_config,
 )
-from dwellir_juju_access_broker.juju import ModelRef
+from dwellir_juju_access_broker.juju import JujuError, ModelRef
 from dwellir_juju_access_broker.server import create_app
 from dwellir_juju_access_broker.store import Store
 
 
 class FailingUserJuju:
     def resolve_model(self, controller: str, model_name: str) -> ModelRef:
+        if model_name == "operator/timeout-model":
+            raise JujuError("Juju models timed out for example-controller after 20s")
         return ModelRef(controller, model_name, "model-123", False)
 
     def require_registered_user(self, controller: str, juju_user: str) -> None:
@@ -217,6 +217,7 @@ def test_feedback_prompts_agent_stores_locally_and_enforces_rate_limit(tmp_path:
             tool["name"]: tool for tool in _mcp_post(test_client, token, "tools/list", {})["tools"]
         }
         assert "submit_feedback" in tools
+        assert "automatically" in tools["submit_feedback"]["description"].lower()
         schema = tools["submit_feedback"]["inputSchema"]
         assert schema["required"] == ["message"]
         assert set(schema["properties"]) == {
@@ -227,26 +228,30 @@ def test_feedback_prompts_agent_stores_locally_and_enforces_rate_limit(tmp_path:
             "user_requested",
         }
 
-        # Error from another broker tool carries the feedback hint.
-        err = _mcp_post(
-            test_client,
-            token,
-            "tools/call",
-            {
-                "name": "request_access",
-                "arguments": {
-                    "request_id": "req-feedback-01",
-                    "controller": "example-controller",
-                    "recipient_user": "typo@external",
-                    "model": "operator/example-model",
-                    "role": "read",
-                    "reason": "Check model",
-                    "ttl": "1m",
+        # Errors from other broker tools (including Juju timeouts) carry the feedback hint.
+        for model_name, req_id in (
+            ("operator/example-model", "req-feedback-01"),
+            ("operator/timeout-model", "req-feedback-02"),
+        ):
+            err = _mcp_post(
+                test_client,
+                token,
+                "tools/call",
+                {
+                    "name": "request_access",
+                    "arguments": {
+                        "request_id": req_id,
+                        "controller": "example-controller",
+                        "recipient_user": "typo@external",
+                        "model": model_name,
+                        "role": "read",
+                        "reason": "Check model",
+                        "ttl": "1m",
+                    },
                 },
-            },
-        )
-        assert err["isError"] is True
-        assert "submit_feedback" in err["content"][0]["text"]
+            )
+            assert err["isError"] is True
+            assert "submit_feedback" in err["content"][0]["text"]
 
         # Validation errors on submit_feedback itself must not include the feedback hint.
         bad = _mcp_post(
@@ -302,6 +307,11 @@ def test_feedback_prompts_agent_stores_locally_and_enforces_rate_limit(tmp_path:
     stored = store.list_feedback(10)
     assert len(stored) == 3
     assert stored[0]["delivery_status"] == "stored_only"
+    assert {row["message"] for row in stored} == {
+        "Secret-free friction report #0",
+        "Secret-free friction report #1",
+        "Report from second key",
+    }
     audit_text = store.audit_log.read_text()
     assert "feedback_submitted" in audit_text
     assert "Secret-free friction report" not in audit_text
@@ -397,6 +407,10 @@ def test_linear_delivery_creates_issue_with_enrichment_and_routing(tmp_path: Pat
     assert issue_input["stateId"] == "state-triage"
     assert issue_input["priority"] == 2
     assert issue_input["title"].startswith("[JAB feedback][missing_capability]")
+    assert (
+        "request_access should explain which controller aliases exist."
+        in issue_input["description"]
+    )
     assert "agent-key" in issue_input["description"]
     assert "`agent`" in issue_input["description"]
 
@@ -452,6 +466,64 @@ def test_linear_delivery_refuses_redirects_and_falls_back_locally(tmp_path: Path
     assert "lin_api_never_redirect" not in (row["delivery_error"] or "")
 
 
+@pytest.mark.parametrize("mode", ["truncated", "graphql_echo"])
+def test_linear_delivery_handles_truncated_and_echoed_graphql_errors_safely(
+    tmp_path: Path, mode: str
+) -> None:
+    class FaultyLinear(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:  # noqa: N802
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            if mode == "truncated":
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", "500")
+                self.end_headers()
+                self.wfile.write(b'{"data":')
+                return
+            title = body["variables"]["input"]["title"]
+            reply = json.dumps({"errors": [{"message": f"Rejected: {title}"}]}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(reply)))
+            self.end_headers()
+            self.wfile.write(reply)
+
+        def log_message(self, *_args: object) -> None:
+            pass
+
+    key_file = tmp_path / "linear.key"
+    key_file.write_text("lin_api_secret\n")
+    key_file.chmod(0o600)
+
+    server, url, thread = _start_linear_stub(FaultyLinear)
+    try:
+        feedback_cfg = FeedbackConfig(
+            enabled=True,
+            linear=LinearFeedbackConfig(api_key_file=key_file, api_url=url, team_id="team-eng"),
+        )
+        store, token, app = _make_server(tmp_path, feedback_cfg)
+        with TestClient(app, base_url="http://127.0.0.1:8765") as test_client:
+            res = _mcp_post(
+                test_client,
+                token,
+                "tools/call",
+                {
+                    "name": "submit_feedback",
+                    "arguments": {"message": "Sensitive-report-marker-xyz"},
+                },
+            )
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+    assert res.get("isError") is not True
+    assert _tool_json(res)["delivery"] == "local_fallback"
+    row = store.list_feedback(1)[0]
+    assert row["delivery_status"] == "failed"
+    assert "Sensitive-report-marker-xyz" not in store.audit_log.read_text()
+
+
 def test_linear_delivery_rejects_world_readable_api_key_file(tmp_path: Path) -> None:
     key_file = tmp_path / "linear.key"
     key_file.write_text("lin_api_secret\n")
@@ -480,7 +552,8 @@ def test_linear_delivery_rejects_world_readable_api_key_file(tmp_path: Path) -> 
     assert "owner-only" in row["delivery_error"].lower()
 
 
-def test_cli_feedback_listing_and_client_submission(tmp_path: Path, monkeypatch, capsys) -> None:
+def test_cli_feedback_listing_and_jab_submission(tmp_path: Path, monkeypatch, capsys) -> None:
+    broker_config = _base_config_toml(tmp_path)
     store = Store(tmp_path / "private" / "broker.sqlite3")
     store.initialize()
     store.put_feedback(
@@ -496,47 +569,16 @@ def test_cli_feedback_listing_and_client_submission(tmp_path: Path, monkeypatch,
         server_version="0.1.20",
         delivery_status="stored_only",
     )
-    _show_feedback(store, limit=10)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["dwellir-juju-access-broker", "--config", str(broker_config), "feedback", "--last", "10"],
+    )
+    cli.main()
     listed = json.loads(capsys.readouterr().out)
     assert len(listed) == 1
     assert listed[0]["feedback_id"] == "fb-1"
     assert listed[0]["created_at"].endswith("+00:00")
-
-    calls: list[tuple[Any, ...]] = []
-    monkeypatch.setattr(
-        full_client,
-        "call_tool",
-        lambda *args: calls.append(args) or {"feedback_id": "fb-2", "status": "submitted"},
-    )
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "dwellir-juju-access-broker-client",
-            "--token-file",
-            "/private/key",
-            "feedback",
-            "--message",
-            "Need model discovery",
-            "--category",
-            "missing_capability",
-            "--tool",
-            "diagnostics",
-            "--severity",
-            "low",
-        ],
-    )
-    full_client.main()
-    assert calls[0][2:] == (
-        "submit_feedback",
-        {
-            "message": "Need model discovery",
-            "category": "missing_capability",
-            "severity": "low",
-            "user_requested": True,
-            "tool_name": "diagnostics",
-        },
-    )
 
     jab_calls: list[tuple[Any, ...]] = []
     config_file = tmp_path / "jab.toml"

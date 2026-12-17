@@ -12,8 +12,9 @@ import time
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from http.client import HTTPException
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, get_args
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
@@ -23,14 +24,16 @@ from .store import Store
 
 logger = logging.getLogger(__name__)
 
-FEEDBACK_CATEGORIES = (
+FeedbackCategory = Literal[
     "tool_error",
     "missing_capability",
     "confusing_output",
     "documentation",
     "other",
-)
-FEEDBACK_SEVERITIES = ("high", "medium", "low")
+]
+FeedbackSeverity = Literal["high", "medium", "low"]
+FEEDBACK_CATEGORIES: tuple[str, ...] = get_args(FeedbackCategory)
+FEEDBACK_SEVERITIES: tuple[str, ...] = get_args(FeedbackSeverity)
 SEVERITY_TO_LINEAR_PRIORITY = {"high": 2, "medium": 3, "low": 4}
 TOOL_NAME = re.compile(r"[A-Za-z0-9_.-]{1,64}\Z")
 MAX_MESSAGE_LENGTH = 4000
@@ -210,21 +213,15 @@ class LinearFeedbackSink:
             raise FeedbackDeliveryError(f"Linear API returned HTTP {exc.code}") from exc
         except URLError as exc:
             raise FeedbackDeliveryError("Could not reach Linear API") from exc
-        except (OSError, ValueError) as exc:
+        except (HTTPException, OSError, ValueError) as exc:
             raise FeedbackDeliveryError(
                 f"Linear API response failed: {type(exc).__name__}"
             ) from exc
 
         if not isinstance(payload, dict):
             raise FeedbackDeliveryError("Linear API returned an unexpected payload")
-        errors = payload.get("errors")
-        if errors:
-            first = (
-                errors[0].get("message", "GraphQL error")
-                if isinstance(errors, list) and errors and isinstance(errors[0], dict)
-                else "GraphQL error"
-            )
-            raise FeedbackDeliveryError(f"Linear GraphQL error: {str(first)[:200]}")
+        if payload.get("errors"):
+            raise FeedbackDeliveryError("Linear GraphQL error")
         data = payload.get("data")
         created = data.get("issueCreate") if isinstance(data, dict) else None
         if not isinstance(created, dict) or created.get("success") is not True:
@@ -241,19 +238,10 @@ class LinearFeedbackSink:
 class FeedbackService:
     """Validate, rate-limit, store, and optionally forward agent feedback."""
 
-    def __init__(
-        self,
-        config: FeedbackConfig,
-        store: Store,
-        sink: LinearFeedbackSink | None = None,
-    ) -> None:
+    def __init__(self, config: FeedbackConfig, store: Store) -> None:
         self.config = config
         self.store = store
-        self.sink = (
-            sink
-            if sink is not None
-            else (LinearFeedbackSink(config.linear) if config.linear is not None else None)
-        )
+        self.sink = LinearFeedbackSink(config.linear) if config.linear is not None else None
         self.lock = threading.Lock()
 
     def submit(

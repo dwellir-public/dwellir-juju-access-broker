@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from contextlib import asynccontextmanager
-from typing import Annotated, Literal
+from typing import Annotated
 from urllib.parse import urlsplit
 
 from mcp.server.auth.middleware.auth_context import get_access_token
@@ -26,9 +26,11 @@ from .feedback import (
     FEEDBACK_ERROR_HINT,
     FEEDBACK_INSTRUCTIONS,
     FEEDBACK_TOOL_DESCRIPTION,
+    FeedbackCategory,
     FeedbackService,
+    FeedbackSeverity,
 )
-from .juju import AccessVerificationUnavailable
+from .juju import AccessVerificationUnavailable, JujuError
 from .metrics import render_metrics
 from .store import Store
 
@@ -63,24 +65,15 @@ def _identity() -> tuple[str, str]:
     return token.subject, token.client_id
 
 
-def create_app(
-    config: Config,
-    store: Store,
-    broker: Broker,
-    feedback_service: FeedbackService | None = None,
-):
+def create_app(config: Config, store: Store, broker: Broker):
     store.prune_removed_subject_keys(set(config.subjects))
     parts = urlsplit(config.resource_url)
     issuer = f"{parts.scheme}://{parts.netloc}/"
     sweep_failed = False
     active_feedback = (
-        feedback_service
-        if feedback_service is not None
-        else (
-            FeedbackService(config.feedback, store)
-            if config.feedback is not None and config.feedback.enabled
-            else None
-        )
+        FeedbackService(config.feedback, store)
+        if config.feedback is not None and config.feedback.enabled
+        else None
     )
 
     def _tool_error(message: str) -> ToolError:
@@ -158,7 +151,7 @@ def create_app(
                 "If you already have model access, use your Juju client. "
                 "Otherwise ask a model administrator or controller superuser for a direct grant."
             ) from exc
-        except (PermissionError, ValueError, ConflictError) as exc:
+        except (PermissionError, ValueError, ConflictError, JujuError) as exc:
             raise _tool_error(str(exc)) from exc
 
     @mcp.tool(description="Extend one active timed lease within the caller's policy.")
@@ -175,7 +168,7 @@ def create_app(
                 lease_id=lease_id,
                 ttl_seconds=seconds,
             )
-        except (PermissionError, ValueError) as exc:
+        except (PermissionError, ValueError, ConflictError, JujuError) as exc:
             raise _tool_error(str(exc)) from exc
 
     @mcp.tool(description="Release one of the caller's leases and verify Juju revocation.")
@@ -221,13 +214,7 @@ def create_app(
                 ),
             ],
             category: Annotated[
-                Literal[
-                    "tool_error",
-                    "missing_capability",
-                    "confusing_output",
-                    "documentation",
-                    "other",
-                ],
+                FeedbackCategory,
                 Field(description="Type of friction encountered."),
             ] = "other",
             tool_name: Annotated[
@@ -235,7 +222,7 @@ def create_app(
                 Field(description="Broker MCP tool involved, if applicable."),
             ] = None,
             severity: Annotated[
-                Literal["high", "medium", "low"],
+                FeedbackSeverity,
                 Field(
                     description=(
                         "high (blocked), medium (worked around), or low (minor annoyance)."

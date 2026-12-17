@@ -98,6 +98,20 @@ class Store:
                     BEGIN SELECT RAISE(ABORT, 'audit is append-only'); END;
                 CREATE INDEX IF NOT EXISTS audit_lease_event_at
                     ON audit (lease_id, event, at);
+                CREATE TABLE IF NOT EXISTS feedback (
+                    feedback_id TEXT PRIMARY KEY, created_at REAL NOT NULL,
+                    subject TEXT NOT NULL, key_id TEXT NOT NULL,
+                    category TEXT NOT NULL, severity TEXT NOT NULL,
+                    tool_name TEXT, user_requested INTEGER NOT NULL,
+                    message TEXT NOT NULL, server_version TEXT NOT NULL,
+                    delivery_status TEXT NOT NULL, linear_issue_id TEXT,
+                    linear_issue_identifier TEXT, linear_issue_url TEXT,
+                    delivery_error TEXT
+                );
+                CREATE INDEX IF NOT EXISTS feedback_key_created
+                    ON feedback (key_id, created_at);
+                CREATE INDEX IF NOT EXISTS feedback_created
+                    ON feedback (created_at);
             """)
             key_columns = {row["name"] for row in db.execute("PRAGMA table_info(api_keys)")}
             if "name" not in key_columns:
@@ -307,6 +321,94 @@ class Store:
                 (limit,),
             ).fetchall()
         return [dict(row) for row in rows]
+
+    def key_name(self, key_id: str) -> str | None:
+        with self.connect() as db:
+            row = db.execute("SELECT name FROM api_keys WHERE key_id=?", (key_id,)).fetchone()
+        return None if row is None else row["name"]
+
+    def count_recent_feedback(self, key_id: str, since: float) -> int:
+        with self.connect() as db:
+            row = db.execute(
+                "SELECT COUNT(*) FROM feedback WHERE key_id=? AND created_at>=?",
+                (key_id, since),
+            ).fetchone()
+        return int(row[0])
+
+    def put_feedback(
+        self,
+        *,
+        feedback_id: str,
+        created_at: float,
+        subject: str,
+        key_id: str,
+        category: str,
+        severity: str,
+        tool_name: str | None,
+        user_requested: bool,
+        message: str,
+        server_version: str,
+        delivery_status: str,
+    ) -> None:
+        with self.connect() as db:
+            db.execute(
+                "INSERT INTO feedback "
+                "(feedback_id,created_at,subject,key_id,category,severity,tool_name,"
+                "user_requested,message,server_version,delivery_status) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    feedback_id,
+                    created_at,
+                    subject,
+                    key_id,
+                    category,
+                    severity,
+                    tool_name,
+                    1 if user_requested else 0,
+                    message,
+                    server_version,
+                    delivery_status,
+                ),
+            )
+
+    def update_feedback_delivery(
+        self,
+        feedback_id: str,
+        *,
+        delivery_status: str,
+        linear_issue_id: str | None = None,
+        linear_issue_identifier: str | None = None,
+        linear_issue_url: str | None = None,
+        delivery_error: str | None = None,
+    ) -> None:
+        with self.connect() as db:
+            db.execute(
+                "UPDATE feedback SET delivery_status=?, linear_issue_id=?, "
+                "linear_issue_identifier=?, linear_issue_url=?, delivery_error=? "
+                "WHERE feedback_id=?",
+                (
+                    delivery_status,
+                    linear_issue_id,
+                    linear_issue_identifier,
+                    linear_issue_url,
+                    delivery_error,
+                    feedback_id,
+                ),
+            )
+
+    def list_feedback(self, limit: int = 20) -> list[dict[str, Any]]:
+        """List recent feedback submissions in reverse chronological order."""
+        if not 1 <= limit <= 500:
+            raise ValueError("Feedback list limit must be between 1 and 500")
+        with self.connect() as db:
+            rows = db.execute(
+                "SELECT feedback_id,created_at,subject,key_id,category,severity,tool_name,"
+                "user_requested,message,server_version,delivery_status,linear_issue_id,"
+                "linear_issue_identifier,linear_issue_url,delivery_error "
+                "FROM feedback ORDER BY created_at DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return [{**dict(row), "user_requested": bool(row["user_requested"])} for row in rows]
 
     def get_target(self, controller: str, model_uuid: str, juju_user: str) -> sqlite3.Row | None:
         with self.connect() as db:

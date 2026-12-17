@@ -174,7 +174,7 @@ excludes matching observability models. The global `[blacklist]` still applies
 to every subject. Changing a subject's denials withdraws its existing leases
 on the next reconciliation sweep.
 
-The MCP tools are `request_access`, `renew_access`, `release_access`, `my_leases`, and `diagnostics`.
+The MCP tools are `request_access`, `renew_access`, `release_access`, `my_leases`, `diagnostics`, and (when `[feedback]` is configured) `submit_feedback`. Operators can also send feedback with `jab feedback "message"` and inspect stored reports on the broker host with `dwellir-juju-access-broker --config "$CONFIG" feedback --last 20`.
 
 ## Deploy and configure the broker
 

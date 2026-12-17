@@ -50,6 +50,8 @@ def _parser() -> argparse.ArgumentParser:
     audit = commands.add_parser("audit")
     audit.add_argument("--last", type=int, default=20)
     audit.add_argument("--follow", action="store_true")
+    feedback = commands.add_parser("feedback")
+    feedback.add_argument("--last", type=int, default=20)
     commands.add_parser("serve")
     return parser
 
@@ -83,6 +85,13 @@ def _show_keys(store: Store, limit: int) -> None:
     print(json.dumps(keys, indent=2))
 
 
+def _show_feedback(store: Store, limit: int) -> None:
+    entries = store.list_feedback(limit)
+    for entry in entries:
+        entry["created_at"] = datetime.fromtimestamp(entry["created_at"], UTC).isoformat()
+    print(json.dumps(entries, indent=2))
+
+
 def main() -> None:
     args = _parser().parse_args()
     config = load_config(args.config)
@@ -95,6 +104,11 @@ def main() -> None:
         print(f"Initialized private broker database: {config.database}")
     elif args.command == "audit":
         _show_audit(store, args.last, args.follow)
+    elif args.command == "feedback":
+        try:
+            _show_feedback(store, args.last)
+        except ValueError as exc:
+            raise SystemExit(str(exc)) from exc
     elif args.command == "list-keys":
         try:
             _show_keys(store, args.limit)

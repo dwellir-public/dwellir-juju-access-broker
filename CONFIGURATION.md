@@ -61,3 +61,33 @@ while excluding matching observability models. Glob patterns match model names,
 not model type or charm metadata. Review new infrastructure naming patterns as
 models are created. A policy change can withdraw an existing lease on the next
 reconciliation sweep.
+
+## `[feedback]` (optional)
+
+Omit this table to keep the `submit_feedback` MCP tool disabled. When present
+with `enabled = true`, the broker exposes `submit_feedback`, advertises
+feedback instructions during MCP initialization, and appends a short feedback
+hint to broker tool errors. Every report is saved in the private SQLite
+database and recorded in the audit log without storing the free-text message in
+the audit JSONL file.
+
+| Field | Purpose |
+| --- | --- |
+| `enabled` | Enable the `submit_feedback` MCP tool. Default: `true` when `[feedback]` is present. |
+| `max_per_hour` | Maximum feedback reports per API key in a rolling 60-minute window, 1 to 1000. Default: `20`. |
+
+### `[feedback.linear]` (optional)
+
+Forward each stored feedback report to Linear as an issue via GraphQL. If
+delivery fails, the report stays in SQLite with `delivery_status = "failed"`
+and `submit_feedback` still returns a non-blocking local-fallback confirmation.
+
+| Field | Purpose |
+| --- | --- |
+| `api_key_file` | Required absolute path to an owner-only (`0600`) file containing the Linear API key. |
+| `team_id` | Required Linear team UUID that owns created issues. |
+| `api_url` | Linear GraphQL endpoint. Use HTTPS or loopback HTTP. Default: `https://api.linear.app/graphql`. |
+| `project_id` | Optional Linear project UUID for created issues. |
+| `assignee_id` | Optional Linear user UUID assigned to each created issue. |
+| `label_ids` | Optional list of Linear label UUIDs applied to each created issue. Default: `[]`. |
+| `state_id` | Optional Linear workflow state UUID for created issues. |

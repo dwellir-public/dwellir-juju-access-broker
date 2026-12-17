@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from contextlib import asynccontextmanager
+from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 from mcp.server.auth.middleware.auth_context import get_access_token
@@ -13,7 +14,7 @@ from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
-from pydantic import AnyHttpUrl
+from pydantic import AnyHttpUrl, Field
 from starlette.requests import Request
 from starlette.responses import JSONResponse, PlainTextResponse
 
@@ -21,6 +22,12 @@ from . import __version__
 from .broker import Broker, ConflictError
 from .config import Config
 from .duration import parse_ttl
+from .feedback import (
+    FEEDBACK_ERROR_HINT,
+    FEEDBACK_INSTRUCTIONS,
+    FEEDBACK_TOOL_DESCRIPTION,
+    FeedbackService,
+)
 from .juju import AccessVerificationUnavailable
 from .metrics import render_metrics
 from .store import Store
@@ -56,11 +63,30 @@ def _identity() -> tuple[str, str]:
     return token.subject, token.client_id
 
 
-def create_app(config: Config, store: Store, broker: Broker):
+def create_app(
+    config: Config,
+    store: Store,
+    broker: Broker,
+    feedback_service: FeedbackService | None = None,
+):
     store.prune_removed_subject_keys(set(config.subjects))
     parts = urlsplit(config.resource_url)
     issuer = f"{parts.scheme}://{parts.netloc}/"
     sweep_failed = False
+    active_feedback = (
+        feedback_service
+        if feedback_service is not None
+        else (
+            FeedbackService(config.feedback, store)
+            if config.feedback is not None and config.feedback.enabled
+            else None
+        )
+    )
+
+    def _tool_error(message: str) -> ToolError:
+        if active_feedback is not None:
+            return ToolError(f"{message}{FEEDBACK_ERROR_HINT}")
+        return ToolError(message)
 
     @asynccontextmanager
     async def lifespan(_server):
@@ -88,6 +114,7 @@ def create_app(config: Config, store: Store, broker: Broker):
     mcp = MCPServer(
         name="dwellir-juju-access-broker",
         version=__version__,
+        instructions=FEEDBACK_INSTRUCTIONS if active_feedback is not None else None,
         lifespan=lifespan,
         token_verifier=LocalKeyVerifier(store, config.resource_url, frozenset(config.subjects)),
         auth=AuthSettings(
@@ -125,14 +152,14 @@ def create_app(config: Config, store: Store, broker: Broker):
                 ttl_seconds=parse_ttl(ttl),
             )
         except AccessVerificationUnavailable as exc:
-            raise ToolError(
+            raise _tool_error(
                 f"Access verification unavailable for {controller}:{model} "
                 f"(request {request_id}). No broker lease or grant was issued. "
                 "If you already have model access, use your Juju client. "
                 "Otherwise ask a model administrator or controller superuser for a direct grant."
             ) from exc
         except (PermissionError, ValueError, ConflictError) as exc:
-            raise ToolError(str(exc)) from exc
+            raise _tool_error(str(exc)) from exc
 
     @mcp.tool(description="Extend one active timed lease within the caller's policy.")
     async def renew_access(lease_id: str, ttl: str) -> dict:
@@ -149,17 +176,20 @@ def create_app(config: Config, store: Store, broker: Broker):
                 ttl_seconds=seconds,
             )
         except (PermissionError, ValueError) as exc:
-            raise ToolError(str(exc)) from exc
+            raise _tool_error(str(exc)) from exc
 
     @mcp.tool(description="Release one of the caller's leases and verify Juju revocation.")
     async def release_access(lease_id: str) -> dict:
         subject, key_id = _identity()
-        return await asyncio.to_thread(
-            broker.release,
-            subject=subject,
-            key_id=key_id,
-            lease_id=lease_id,
-        )
+        try:
+            return await asyncio.to_thread(
+                broker.release,
+                subject=subject,
+                key_id=key_id,
+                lease_id=lease_id,
+            )
+        except (PermissionError, ValueError) as exc:
+            raise _tool_error(str(exc)) from exc
 
     @mcp.tool(description="List the caller's open leases and up to 10 recently closed leases.")
     async def my_leases(recent_closed: int = 0) -> list[dict]:
@@ -167,7 +197,7 @@ def create_app(config: Config, store: Store, broker: Broker):
         try:
             return await asyncio.to_thread(broker.list_leases, subject, recent_closed)
         except ValueError as exc:
-            raise ToolError(str(exc)) from exc
+            raise _tool_error(str(exc)) from exc
 
     @mcp.tool(description="Inspect broker health, controller access and optional model access.")
     async def diagnostics(controller: str | None = None, model: str | None = None) -> dict:
@@ -175,7 +205,64 @@ def create_app(config: Config, store: Store, broker: Broker):
         try:
             return await asyncio.to_thread(broker.diagnostics, subject, controller, model)
         except (PermissionError, ValueError) as exc:
-            raise ToolError(str(exc)) from exc
+            raise _tool_error(str(exc)) from exc
+
+    if active_feedback is not None:
+
+        @mcp.tool(description=FEEDBACK_TOOL_DESCRIPTION)
+        async def submit_feedback(
+            message: Annotated[
+                str,
+                Field(
+                    description=(
+                        "What you were trying to accomplish, what actually happened, "
+                        "and what you expected. Never include tokens or secrets."
+                    )
+                ),
+            ],
+            category: Annotated[
+                Literal[
+                    "tool_error",
+                    "missing_capability",
+                    "confusing_output",
+                    "documentation",
+                    "other",
+                ],
+                Field(description="Type of friction encountered."),
+            ] = "other",
+            tool_name: Annotated[
+                str | None,
+                Field(description="Broker MCP tool involved, if applicable."),
+            ] = None,
+            severity: Annotated[
+                Literal["high", "medium", "low"],
+                Field(
+                    description=(
+                        "high (blocked), medium (worked around), or low (minor annoyance)."
+                    )
+                ),
+            ] = "medium",
+            user_requested: Annotated[
+                bool,
+                Field(
+                    description="True only when the human user explicitly asked to file feedback."
+                ),
+            ] = False,
+        ) -> dict:
+            subject, key_id = _identity()
+            try:
+                return await asyncio.to_thread(
+                    active_feedback.submit,
+                    subject=subject,
+                    key_id=key_id,
+                    message=message,
+                    category=category,
+                    tool_name=tool_name,
+                    severity=severity,
+                    user_requested=user_requested,
+                )
+            except ValueError as exc:
+                raise ToolError(str(exc)) from exc
 
     @mcp.custom_route("/healthz", methods=["GET"])
     async def health(_request: Request) -> JSONResponse:

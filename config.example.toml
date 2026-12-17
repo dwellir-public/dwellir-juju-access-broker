@@ -35,3 +35,15 @@ max_ttl_seconds = 300
 allow_forever = false
 
 # Add subjects only after reviewing their controller users, roles and models.
+
+# Optional MCP agent feedback (`submit_feedback` tool). Omit to disable.
+# [feedback]
+# enabled = true
+# max_per_hour = 20
+#
+# [feedback.linear]
+# api_key_file = "/var/lib/dwellir-juju-access-broker/secrets/linear.api-key"
+# team_id = "00000000-0000-0000-0000-000000000000"
+# project_id = "00000000-0000-0000-0000-000000000000"
+# assignee_id = "00000000-0000-0000-0000-000000000000"
+# label_ids = []

@@ -11,6 +11,8 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
+from .feedback import FEEDBACK_CATEGORIES, FEEDBACK_SEVERITIES
+
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="dwellir-juju-access-broker-client")
@@ -36,6 +38,11 @@ def _parser() -> argparse.ArgumentParser:
     diagnose = commands.add_parser("diagnose")
     diagnose.add_argument("--controller")
     diagnose.add_argument("--model")
+    linear_feedback = commands.add_parser("linear-feedback")
+    linear_feedback.add_argument("--message", required=True)
+    linear_feedback.add_argument("--category", choices=FEEDBACK_CATEGORIES, default="other")
+    linear_feedback.add_argument("--tool")
+    linear_feedback.add_argument("--severity", choices=FEEDBACK_SEVERITIES, default="medium")
     return parser
 
 
@@ -127,6 +134,16 @@ def main() -> None:
     elif args.command == "diagnose":
         name = "diagnostics"
         arguments = {"controller": args.controller, "model": args.model}
+    elif args.command == "linear-feedback":
+        name = "submit_feedback"
+        arguments = {
+            "message": args.message,
+            "category": args.category,
+            "severity": args.severity,
+            "user_requested": True,
+        }
+        if args.tool is not None:
+            arguments["tool_name"] = args.tool
     else:
         name = "my_leases"
         arguments = {"recent_closed": args.recent_closed} if args.recent_closed else {}

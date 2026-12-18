@@ -41,4 +41,5 @@ select = ["E", "F", "I", "S"]
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["S101"]  # pytest assertions
 "src/dwellir_juju_access_broker/client.py" = ["S310"]  # URL is checked before use
+"src/dwellir_juju_access_broker/feedback.py" = ["S310"]  # URL is checked before use
 "src/dwellir_juju_access_broker/juju.py" = ["S603"]  # fixed executable and argv list

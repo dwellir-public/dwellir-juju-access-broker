@@ -35,3 +35,16 @@ max_ttl_seconds = 300
 allow_forever = false
 
 # Add subjects only after reviewing their controller users, roles and models.
+
+# Optional MCP feedback (`submit_feedback` tool) with Linear issue forwarding. Omit to disable.
+# Omit all Linear routing fields below to keep reports stored locally in SQLite only.
+# [linear_feedback]
+# enabled = true
+# max_per_hour = 20
+# api_key_file = "/var/lib/dwellir-juju-access-broker/secrets/linear.api-key"
+# api_url = "https://api.linear.app/graphql"
+# team_id = "00000000-0000-0000-0000-000000000000"
+# project_id = "00000000-0000-0000-0000-000000000000"
+# assignee_id = "00000000-0000-0000-0000-000000000000"
+# label_ids = []
+# state_id = "00000000-0000-0000-0000-000000000000"

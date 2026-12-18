@@ -51,6 +51,12 @@ the host administrator. Forward it to independent storage for stronger audit.
 The private JSONL logfile mirrors database audit events for local inspection;
 the two writes are not atomic, so SQLite remains authoritative. The diagnostic
 tool is read-only and scoped to controllers allowed by the caller's policy.
+When `[linear_feedback]` is enabled, `submit_feedback` requires an authenticated
+key, enforces a per-key hourly rate limit, stores free-text messages only in the
+private `0600` SQLite database (never in the audit JSONL file), and reads the
+Linear API key on demand from an owner-only `0600` file while refusing HTTP
+redirects. Listing stored reports (`dwellir-juju-access-broker linear-feedback --last N`)
+is restricted to the local host-administrator CLI and is never exposed over MCP.
 Expiry is best-effort while the controller or service is unavailable. Alert on
 unhealthy reconciliation, and keep an emergency manual revoke path. Protect
 the host and the charm's Juju model: an administrator of either can read the

@@ -152,6 +152,10 @@ TOKEN_FILE="$HOME/.config/jab/token"
 
 "$CLIENT" --url "$BROKER_URL" --token-file "$TOKEN_FILE" release \
   --lease-id LEASE_ID
+
+"$CLIENT" --url "$BROKER_URL" --token-file "$TOKEN_FILE" linear-feedback \
+  --message 'Explain missing controller alias' --category confusing_output \
+  --tool request_access --severity medium
 ```
 
 ## How the broker grants access
@@ -174,7 +178,7 @@ excludes matching observability models. The global `[blacklist]` still applies
 to every subject. Changing a subject's denials withdraws its existing leases
 on the next reconciliation sweep.
 
-The MCP tools are `request_access`, `renew_access`, `release_access`, `my_leases`, and `diagnostics`.
+The MCP tools are `request_access`, `renew_access`, `release_access`, `my_leases`, `diagnostics`, and (when `[linear_feedback]` is configured) `submit_feedback`. Operators can send feedback with `jab linear-feedback "message" [--category CATEGORY] [--tool TOOL] [--severity SEVERITY]`, where categories are `tool_error`, `missing_capability`, `confusing_output`, `documentation`, or `other` and severities are `high`, `medium`, or `low`.
 
 ## Deploy and configure the broker
 
@@ -241,7 +245,10 @@ the running process until its configuration is applied.
 
 ```bash
 "$BROKER" --config "$CONFIG" audit --last 20 --follow
+"$BROKER" --config "$CONFIG" linear-feedback --last 20
 ```
+
+`linear-feedback --last N` is a local host-administrator command that reads stored feedback reports across all subjects from the private SQLite database (1 to 500 records). It is not exposed over MCP or to `jab` callers.
 
 Stop the service before running `reconcile-once`, which takes the same process lock. Maintain a manual `juju revoke` procedure for outages.
 

@@ -61,3 +61,31 @@ while excluding matching observability models. Glob patterns match model names,
 not model type or charm metadata. Review new infrastructure naming patterns as
 models are created. A policy change can withdraw an existing lease on the next
 reconciliation sweep.
+
+## `[linear_feedback]` (optional)
+
+Omit this table to keep the `submit_feedback` MCP tool disabled. When present
+with `enabled = true`, the broker exposes `submit_feedback`, advertises
+feedback instructions during MCP initialization, and appends a short feedback
+hint to broker tool errors. Every report is saved in the private SQLite
+database and recorded in the audit log without storing the free-text message in
+the audit JSONL file.
+
+Omit all Linear routing fields (`api_key_file`, `team_id`, `api_url`,
+`project_id`, `assignee_id`, `label_ids`, `state_id`) to store reports locally
+in SQLite only. Setting any Linear routing field requires both `api_key_file`
+and `team_id`. If Linear delivery fails, the report stays in SQLite with
+`delivery_status = "failed"` and `submit_feedback` still returns a non-blocking
+`local_fallback` confirmation.
+
+| Field | Purpose |
+| --- | --- |
+| `enabled` | Enable the `submit_feedback` MCP tool. Default: `true` when `[linear_feedback]` is present. |
+| `max_per_hour` | Maximum feedback reports per API key in a rolling 60-minute window, 1 to 1000. Default: `20`. |
+| `api_key_file` | Absolute path to an owner-only (`0600`) file containing the Linear API key. Required when forwarding to Linear. |
+| `team_id` | Linear team UUID that owns created issues. Required when forwarding to Linear. |
+| `api_url` | Linear GraphQL endpoint. Use HTTPS or loopback HTTP. Default: `https://api.linear.app/graphql`. |
+| `project_id` | Optional Linear project UUID for created issues. |
+| `assignee_id` | Optional Linear user UUID assigned to each created issue. |
+| `label_ids` | Optional list of Linear label UUIDs applied to each created issue. Default: `[]`. |
+| `state_id` | Optional Linear workflow state UUID for created issues. |

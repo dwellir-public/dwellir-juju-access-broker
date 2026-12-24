@@ -57,7 +57,10 @@ private `0600` SQLite database (never in the audit JSONL file), and reads the
 Linear API key on demand from an owner-only `0600` file while refusing HTTP
 redirects. Listing stored reports (`dwellir-juju-access-broker linear-feedback --last N`)
 is restricted to the local host-administrator CLI and is never exposed over MCP.
-Expiry is best-effort while the controller or service is unavailable. Alert on
+Expiry is best-effort while the controller or service is unavailable. A
+failure on one controller does not stop expiry on the others. If a controller
+leaves the configuration while the broker still has a grant there, the broker
+cannot revoke it and stays unhealthy until the controller is configured again. Alert on
 unhealthy reconciliation, and keep an emergency manual revoke path. Protect
 the host and the charm's Juju model: an administrator of either can read the
 controller credential. Restrict charm action access because its operator

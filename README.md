@@ -95,6 +95,8 @@ jab release LEASE_ID
 
 `jab leases` lists open leases in `requested`, `active`, or `release_pending` state. Use `--recent-closed N` to add up to ten closed leases in order of verified closure time. Closed records include `closed_at`. The CLI displays local timestamps by default, `--utc` displays UTC, and `--raw` returns the broker JSON with timestamps in Unix epoch seconds. Request, renew, and release also accept `--utc` for the displayed expiry.
 
+`max_ttl_seconds` limits the duration requested at creation or renewal. A renewal can extend a lease beyond its original expiry; reconciliation checks the time remaining against the current policy.
+
 | State | Meaning |
 | --- | --- |
 | `requested` | The broker is still verifying the grant. |
@@ -150,6 +152,10 @@ TOKEN_FILE="$HOME/.config/jab/token"
 
 "$CLIENT" --url "$BROKER_URL" --token-file "$TOKEN_FILE" release \
   --lease-id LEASE_ID
+
+"$CLIENT" --url "$BROKER_URL" --token-file "$TOKEN_FILE" linear-feedback \
+  --message 'Explain missing controller alias' --category confusing_output \
+  --tool request_access --severity medium
 ```
 
 ## How the broker grants access
@@ -159,11 +165,25 @@ TOKEN_FILE="$HOME/.config/jab/token"
 3. The broker records the lease, applies the grant in Juju, and checks the effective role with `juju show-model`.
 4. A single worker reconciles open leases every `reconcile_seconds` seconds and checks one idle target per sweep for external changes. It cleans up the broker-managed grant after the last lease expires or is released. External grant changes are recorded as conflicts and preserved.
 
+On Juju 3.6, `show-model` may contact the model's cloud API. If that API is unreachable, the broker refuses the request rather than granting itself model access or skipping exact-role verification.
+
 The broker uses a dedicated controller `superuser` account and keeps its Juju credentials private. Controller models, models owned by `admin`, the broker’s own Juju account, Juju `admin`, and `everyone@external` are always protected. Administrators manage controller users and controller login access separately. [Broker security documentation](https://github.com/dwellir-public/dwellir-juju-access-broker/blob/HEAD/SECURITY.md)
 
-The MCP tools are `request_access`, `renew_access`, `release_access`, `my_leases`, and `diagnostics`.
+Each `[[subjects]]` entry can set `deny_model_patterns` to exclude
+`controller:owner/model` globs from its `model_patterns` allowlist. Denials win
+over allowances and affect only that subject. For example,
+`model_patterns = ["tor:*"]` with
+`deny_model_patterns = ["tor:*/observability-*"]` permits new Tor models but
+excludes matching observability models. The global `[blacklist]` still applies
+to every subject. Changing a subject's denials withdraws its existing leases
+on the next reconciliation sweep.
+
+The MCP tools are `request_access`, `renew_access`, `release_access`, `my_leases`, `diagnostics`, and (when `[linear_feedback]` is configured) `submit_feedback`. Operators can send feedback with `jab linear-feedback "message" [--category CATEGORY] [--tool TOOL] [--severity SEVERITY]`, where categories are `tool_error`, `missing_capability`, `confusing_output`, `documentation`, or `other` and severities are `high`, `medium`, or `low`.
 
 ## Deploy and configure the broker
+
+All standalone TOML fields, defaults, and policy precedence are listed in the
+[configuration reference](https://github.com/dwellir-public/dwellir-juju-access-broker/blob/HEAD/CONFIGURATION.md).
 
 For a source deployment, start in the broker repository. Copy `config.example.toml` to a private `config.toml` and replace the example controller, user, and model values. The example policy allows a five-minute `read` lease on one model. Give the dedicated broker login controller `superuser` access and keep a private `JUJU_DATA` directory and password file per controller for session renewal. [Example server configuration](https://github.com/dwellir-public/dwellir-juju-access-broker/blob/HEAD/config.example.toml)
 
@@ -217,13 +237,18 @@ the running process until its configuration is applied.
 
 - Run one broker process per database and Juju client directory. The private SQLite database stores key records, leases, target state, and an append-only audit table. Back up the database and forward the mirrored JSONL audit log to independent storage.
 - Monitor `/healthz`. The health endpoint can return HTTP 503 when grants need reconciliation or a sweep fails. The loopback `GET /metrics` endpoint exposes Prometheus counts for leases, targets, and audit events, plus the latest audit timestamp. The metrics omit subject, model, reason, key, and lease ID labels.
-- Use the audit JSONL for request details. `grant_verified` records the controller, model, recipient, requested and effective roles, reason, and expiry. `lease_denied` includes the denial cause and the original reason. Older audit entries retain their original fields. Timeout audit entries identify the Juju command that stalled.
+- Use the audit JSONL for request details. `grant_verified` records the controller, model, recipient, requested and effective roles, reason, and expiry. `lease_denied` records policy and access conflicts. If the broker cannot check a model role, `access_verification_unavailable` records the request ID and Juju error; no lease or grant is issued. An operator with existing model access can use Juju directly. Otherwise, a model administrator or controller superuser must grant access manually. Older audit entries retain their original fields.
+- When a recipient already has access outside broker ownership, the request reports that recipient and role. Check `defaults.recipient_user`, `JAB_RECIPIENT_USER`, or `--recipient-user` if it is not the intended account. The broker does not replace existing grants; an administrator must review them before the broker can manage a lease.
 - `server.audit_public_read` defaults to `false`. The charm enables it while a related local Alloy collector is running. It makes the audit directory and JSONL file locally readable with modes `0755` and `0644`. SQLite, keys, controller passwords, and Juju client data stay private.
 - If a grant or release times out, check `my_leases`, `diagnostics`, and the audit log for `grant_verified` or `release_verified`. The reconciliation worker retries pending operations. MCP lease history is limited to open leases and up to ten recent closures. The complete history is available in the private SQLite database.
+- If a model is removed while it has a lease, reconciliation checks its saved UUID against the controller's full model inventory. When the UUID is gone, the broker closes its leases and retires the target without issuing a Juju revoke. `lease_closed_model_removed` and `target_model_removed` identify this outcome in the audit log; `release_verified` is reserved for a verified role change. A controller outage or model rename keeps the target open for review.
 
 ```bash
 "$BROKER" --config "$CONFIG" audit --last 20 --follow
+"$BROKER" --config "$CONFIG" linear-feedback --last 20
 ```
+
+`linear-feedback --last N` is a local host-administrator command that reads stored feedback reports across all subjects from the private SQLite database (1 to 500 records). It is not exposed over MCP or to `jab` callers.
 
 Stop the service before running `reconcile-once`, which takes the same process lock. Maintain a manual `juju revoke` procedure for outages.
 

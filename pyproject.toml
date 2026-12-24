@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dwellir-juju-access-broker"
-version = "0.1.14"
+version = "0.1.22"
 description = "Policy-gated, expiring Juju model access leases over MCP"
 readme = "README.md"
 license = "Apache-2.0"
@@ -41,4 +41,5 @@ select = ["E", "F", "I", "S"]
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["S101"]  # pytest assertions
 "src/dwellir_juju_access_broker/client.py" = ["S310"]  # URL is checked before use
+"src/dwellir_juju_access_broker/feedback.py" = ["S310"]  # URL is checked before use
 "src/dwellir_juju_access_broker/juju.py" = ["S603"]  # fixed executable and argv list

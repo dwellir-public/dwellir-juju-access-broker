@@ -1,12 +1,18 @@
 from __future__ import annotations
 
+import json
 import subprocess
 from pathlib import Path
 
 import pytest
 
 from dwellir_juju_access_broker.config import Config, ControllerConfig, SubjectPolicy
-from dwellir_juju_access_broker.juju import JujuClient, JujuError
+from dwellir_juju_access_broker.juju import (
+    AccessVerificationUnavailable,
+    JujuClient,
+    JujuError,
+    ModelRef,
+)
 
 
 @pytest.mark.parametrize(
@@ -92,3 +98,38 @@ def test_timeout_names_the_juju_command(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(subprocess, "run", timeout)
     with pytest.raises(JujuError, match="Juju show-model timed out for tor after 20s"):
         JujuClient(config)._execute("tor", {}, "show-model", "tor:owner/model")
+    model = ModelRef("tor", "owner/model", "model-123", False)
+    with pytest.raises(AccessVerificationUnavailable) as failure:
+        JujuClient(config).current_access(model, "sample")
+    assert isinstance(failure.value.__cause__, JujuError)
+
+
+def test_model_uuid_inventory_distinguishes_removed_and_renamed(
+    tmp_path: Path, monkeypatch
+) -> None:
+    config = Config(
+        database=tmp_path / "db",
+        juju_bin=Path("/snap/bin/juju"),
+        host="127.0.0.1",
+        port=8765,
+        resource_url="http://127.0.0.1:8765/mcp",
+        reconcile_seconds=30,
+        controllers={"tor": ControllerConfig("tor", tmp_path)},
+        subjects={},
+        blacklist_names=(),
+        blacklist_uuids=frozenset(),
+    )
+    client = JujuClient(config)
+    inventory = {"models": [{"name": "owner/renamed", "model-uuid": "model-123"}]}
+    monkeypatch.setattr(client, "_run", lambda *_args: json.dumps(inventory))
+
+    assert client.model_by_uuid("tor", "model-123") == ModelRef(
+        "tor", "owner/renamed", "model-123", False
+    )
+    assert client.model_by_uuid("tor", "removed-456") is None
+    with pytest.raises(ValueError, match="not found uniquely"):
+        client.resolve_model("tor", "owner/old-name")
+
+    inventory["models"] = "invalid"
+    with pytest.raises(JujuError, match="Could not parse Juju model inventory"):
+        client.model_by_uuid("tor", "model-123")

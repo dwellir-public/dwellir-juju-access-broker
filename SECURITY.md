@@ -6,6 +6,9 @@ The broker uses controller-level model inventory and recipient access queries,
 so it does not need its own model grants. It can grant or revoke access on a
 model without being a model member. A controller superuser is highly privileged;
 the broker policy, isolated credentials and audit log restrict its use.
+Juju 3.6's `show-model` may contact the model cloud API while checking an exact
+recipient role. The broker fails closed if that API is unavailable; it does not
+grant its own login model access to bypass the failure.
 It accepts per-requester API keys, stored as hashes, over a loopback MCP
 listener. A private HTTPS proxy may expose that listener to authorized clients.
 Do not use a public endpoint.
@@ -48,6 +51,12 @@ the host administrator. Forward it to independent storage for stronger audit.
 The private JSONL logfile mirrors database audit events for local inspection;
 the two writes are not atomic, so SQLite remains authoritative. The diagnostic
 tool is read-only and scoped to controllers allowed by the caller's policy.
+When `[linear_feedback]` is enabled, `submit_feedback` requires an authenticated
+key, enforces a per-key hourly rate limit, stores free-text messages only in the
+private `0600` SQLite database (never in the audit JSONL file), and reads the
+Linear API key on demand from an owner-only `0600` file while refusing HTTP
+redirects. Listing stored reports (`dwellir-juju-access-broker linear-feedback --last N`)
+is restricted to the local host-administrator CLI and is never exposed over MCP.
 Expiry is best-effort while the controller or service is unavailable. Alert on
 unhealthy reconciliation, and keep an emergency manual revoke path. Protect
 the host and the charm's Juju model: an administrator of either can read the

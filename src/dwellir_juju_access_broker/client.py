@@ -9,7 +9,17 @@ import uuid
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+
+class _NoRedirect(HTTPRedirectHandler):
+    """Refuse redirects: urllib would send the bearer key on to the new location."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+urlopen = build_opener(_NoRedirect).open
 
 from .feedback import FEEDBACK_CATEGORIES, FEEDBACK_SEVERITIES
 

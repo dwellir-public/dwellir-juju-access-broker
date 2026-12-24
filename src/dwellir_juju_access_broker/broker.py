@@ -447,6 +447,22 @@ class Broker:
         expected = target["expected_role"]
         if target["state"] == "conflict" and observed != expected:
             raise ConflictError("Out-of-band Juju access change needs review")
+        if RANK[desired] < RANK[observed] < RANK[expected]:
+            # Access fell out of band but is still above what leases allow, such as an admin
+            # lease holder dropping to write. Finish the removal instead of keeping the rest.
+            self.store.audit(
+                "permission_drift_revoked",
+                detail={
+                    "controller": controller,
+                    "model_uuid": model_uuid,
+                    "juju_user": juju_user,
+                    "expected": expected,
+                    "observed": observed,
+                    "desired": desired,
+                },
+            )
+            self.juju.change_access(model, juju_user, observed, desired)
+            observed = desired
         if observed not in {expected, desired}:
             self._conflict(target, observed)
             raise ConflictError("Juju access differs from broker's last verified state")

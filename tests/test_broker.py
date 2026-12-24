@@ -301,6 +301,22 @@ def test_admin_is_policy_bound_and_overlaps_lower_roles(setup) -> None:
     assert juju.roles["example-reader"] == "none"
 
 
+def test_expiry_revokes_access_the_recipient_downgraded_themselves(setup) -> None:
+    broker, juju, store = setup
+    broker.config.subjects["example-reader"] = replace(
+        broker.config.subjects["example-reader"], roles=frozenset({"read", "write", "admin"})
+    )
+    lease = request(broker, "admin-0001", role="admin")
+    juju.roles["example-reader"] = "write"
+    store.update_expiry(lease["lease_id"], time.time() - 1)
+    broker.reconcile()
+    assert juju.roles["example-reader"] == "none"
+    assert store.get_lease(lease["lease_id"])["state"] == "closed"
+    target = store.get_target("example-controller", "model-123", "example-reader")
+    assert (target["state"], target["expected_role"]) == ("managed", "none")
+    assert any(event["event"] == "permission_drift_revoked" for event in store.audit_after(0))
+
+
 def test_reconcile_expired_lease(setup) -> None:
     broker, juju, store = setup
     lease = request(broker, "expired-001")

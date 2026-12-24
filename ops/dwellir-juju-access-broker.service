@@ -14,13 +14,13 @@ RestartSec=5
 UMask=0077
 Environment=HOME=/home/access-broker
 PrivateTmp=true
-UMask=0077
-ProtectSystem=full
+ProtectSystem=strict
 ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectControlGroups=true
-ProtectSystem=strict
 ReadWritePaths=/var/lib/dwellir-juju-access-broker /home/access-broker
+LogsDirectory=dwellir-juju-access-broker
+LogsDirectoryMode=0700
 
 [Install]
 WantedBy=multi-user.target

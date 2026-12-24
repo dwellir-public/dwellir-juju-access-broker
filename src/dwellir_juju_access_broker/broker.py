@@ -387,6 +387,9 @@ class Broker:
             return
         if self.config.protected_user(controller, juju_user):
             raise ConflictError("Broker and admin users cannot be reconciled")
+        if controller not in self.config.controllers:
+            self._retire_unconfigured_target(target)
+            return
         try:
             model = self.juju.resolve_model(controller, target["model_name"])
         except ValueError:
@@ -486,6 +489,23 @@ class Broker:
                     lease_id=lease["lease_id"],
                     detail={"role": desired},
                 )
+
+    def _retire_unconfigured_target(self, target: Any) -> None:
+        """Forget an idle target whose controller left the config; keep any open grant visible."""
+        key = (target["controller"], target["model_uuid"], target["juju_user"])
+        if target["expected_role"] != "none" or self.store.leases_for_target(*key):
+            raise JujuError("Controller is not configured; its broker grants cannot be revoked")
+        self.store.delete_target(*key)
+        self.store.audit(
+            "target_controller_removed",
+            detail={
+                "controller": target["controller"],
+                "model_uuid": target["model_uuid"],
+                "model_name": target["model_name"],
+                "juju_user": target["juju_user"],
+                "previous_state": target["state"],
+            },
+        )
 
     def _close_if_model_removed(self, target: Any) -> bool:
         """Retire a target only when the controller confirms its UUID is absent."""

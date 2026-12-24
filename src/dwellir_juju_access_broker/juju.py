@@ -85,10 +85,16 @@ class JujuClient:
         path = client.password_file
         if path is None:
             raise JujuError("No login refresh credential is configured")
-        metadata = path.stat()
-        if metadata.st_uid != os.getuid() or stat.S_IMODE(metadata.st_mode) & 0o077:
-            raise JujuError("Juju password file must be owned by the service user and private")
-        password = path.read_text().rstrip("\r\n")
+        # An OSError would escape the per-target handling and end the sweep for every controller.
+        try:
+            metadata = path.stat()
+            if metadata.st_uid != os.getuid() or stat.S_IMODE(metadata.st_mode) & 0o077:
+                raise JujuError("Juju password file must be owned by the service user and private")
+            password = path.read_text().rstrip("\r\n")
+        except OSError as exc:
+            raise JujuError(
+                f"Could not read the Juju password file for {controller}: {type(exc).__name__}"
+            ) from exc
         if not password:
             raise JujuError("Juju password file is empty")
         result = self._execute(

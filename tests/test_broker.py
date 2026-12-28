@@ -344,6 +344,29 @@ def test_unmanaged_access_and_drift_are_never_overwritten(setup) -> None:
     )
 
 
+def test_controller_outage_does_not_clear_a_conflict(setup) -> None:
+    broker, juju, store = setup
+    lease = request(broker, "outage-001")
+    juju.roles["example-reader"] = "write"
+    broker.reconcile()
+    assert store.get_target("example-controller", "model-123", "example-reader")["state"] == (
+        "conflict"
+    )
+    juju.offline = True
+    broker.reconcile()
+    assert store.get_target("example-controller", "model-123", "example-reader")["state"] == (
+        "conflict"
+    )
+    # Juju now matches what the leases want, but the out-of-band change still needs review.
+    juju.offline = False
+    juju.roles["example-reader"] = "none"
+    broker.release(subject="example-reader", key_id="key-1", lease_id=lease["lease_id"])
+    broker.reconcile()
+    assert store.get_target("example-controller", "model-123", "example-reader")["state"] == (
+        "conflict"
+    )
+
+
 def test_policy_denies_blacklist_controller_model_and_forever(setup) -> None:
     broker, juju, _ = setup
     with pytest.raises(PermissionError, match="Indefinite"):

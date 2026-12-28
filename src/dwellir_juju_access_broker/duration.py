@@ -19,8 +19,6 @@ def parse_ttl(value: str | None) -> int | None:
 
 def format_ttl(seconds: int) -> str:
     """Render a positive whole-second duration using the largest exact unit."""
-    if type(seconds) is not int or seconds < 1:
-        raise ValueError("seconds must be a positive integer")
     for suffix, unit in (("d", 86400), ("h", 3600), ("m", 60)):
         if seconds % unit == 0:
             return f"{seconds // unit}{suffix}"

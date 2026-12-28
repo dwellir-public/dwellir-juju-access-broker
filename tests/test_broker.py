@@ -561,6 +561,10 @@ def test_background_reconcile_rotates_idle_targets_but_checks_active_leases(
 
 def test_diagnostics_reports_broker_access_and_lease_health(setup) -> None:
     broker, _, _ = setup
+    broker.config = replace(
+        broker.config,
+        missing_controller_denies=("example-controller:admin/controller", "other:admin/controller"),
+    )
     result = broker.diagnostics("example-reader", "example-controller", "operator/example-model")
     assert result["status"] == "ok"
     assert result["policy"] == {
@@ -571,6 +575,7 @@ def test_diagnostics_reports_broker_access_and_lease_health(setup) -> None:
         "max_ttl": "1h",
         "allow_forever": False,
     }
+    assert result["policy_defaults"] == ["example-controller:admin/controller"]
     assert result["controllers"][0]["controller_access"] == "superuser"
     assert result["controllers"][0]["model"]["broker_access"] == "none"
     assert result["audit"]["log_writable"] is True

@@ -193,7 +193,7 @@ def test_feedback_disabled_omits_tool_instructions_and_error_hints(tmp_path: Pat
             test_client,
             token,
             "tools/call",
-            {"name": "my_leases", "arguments": {"recent_closed": 99}},
+            {"name": "diagnostics", "arguments": {"model": "operator/example-model"}},
         )
         assert error["isError"] is True
         assert "submit_feedback" not in error["content"][0]["text"]

@@ -317,7 +317,7 @@ def load_config(path: Path) -> Config:
             raise ValueError("Model patterns must include a controller prefix")
         if not all(":" in pattern for pattern in denied_patterns):
             raise ValueError("Denied model patterns must include a controller prefix")
-        if not isinstance(ttl, int) or not 1 <= ttl <= 86400:
+        if type(ttl) is not int or not 1 <= ttl <= 86400:
             raise ValueError("max_ttl_seconds must be between 1 and 86400")
         subjects[name] = SubjectPolicy(
             name,

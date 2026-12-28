@@ -343,7 +343,11 @@ class Broker:
                 "log_writable": log_ready,
             },
             "controllers": [],
-            "policy_defaults": list(self.config.missing_controller_denies),
+            "policy_defaults": [
+                item
+                for item in self.config.missing_controller_denies
+                if item.split(":", 1)[0] in policy.controllers
+            ],
         }
         for name in sorted((controller,) if controller else policy.controllers):
             login = self.config.controllers[name].login_user

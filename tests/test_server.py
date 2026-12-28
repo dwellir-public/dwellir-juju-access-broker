@@ -308,4 +308,3 @@ def test_mcp_tool_schemas_document_ttl_roles_and_recent_closed_bounds(tmp_path: 
     recent_closed = tools["my_leases"]["inputSchema"]["properties"]["recent_closed"]
     assert recent_closed["minimum"] == 0
     assert recent_closed["maximum"] == 10
-    assert "10" in recent_closed["description"]

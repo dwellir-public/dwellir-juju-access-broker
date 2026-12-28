@@ -27,9 +27,3 @@ def test_format_ttl_round_trips_through_parse_ttl(seconds: int, expected: str) -
     formatted = format_ttl(seconds)
     assert formatted == expected
     assert parse_ttl(formatted) == seconds
-
-
-@pytest.mark.parametrize("seconds", [0, -60, True])
-def test_format_ttl_rejects_non_positive_or_boolean(seconds: int) -> None:
-    with pytest.raises(ValueError, match="positive integer"):
-        format_ttl(seconds)

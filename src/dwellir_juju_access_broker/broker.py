@@ -12,6 +12,7 @@ import uuid
 from typing import Any
 
 from .config import Config
+from .duration import format_ttl
 from .juju import AccessVerificationUnavailable, JujuClient, JujuError
 from .store import Store
 
@@ -82,13 +83,23 @@ class Broker:
                 observed = self.juju.current_access(model, juju_user)
                 if target is None:
                     if observed != "none":
+                        if RANK[role] > RANK[observed]:
+                            guidance = (
+                                f"The broker will not elevate or modify unmanaged grants to "
+                                f"{role}. Use a dedicated recipient with --recipient-user, or "
+                                "ask an administrator to handle the temporary grant or remove "
+                                "the unmanaged grant so the broker can manage access."
+                            )
+                        else:
+                            guidance = (
+                                "Check jab's recipient_user default or pass --recipient-user. "
+                                "The account can use its existing Juju access; ask an "
+                                "administrator to review the grant if a broker lease is needed."
+                            )
                         raise ConflictError(
                             f"Recipient {juju_user} already has {observed} access to "
                             f"{controller}:{model.name} outside broker ownership. "
-                            "No lease was created. Check jab's recipient_user default or "
-                            "pass --recipient-user. The account can use its existing Juju "
-                            "access; ask an administrator to review the grant if a broker "
-                            "lease is needed."
+                            f"No lease was created. {guidance}"
                         )
                     self.store.put_target(controller, model.uuid, model.name, juju_user, "none")
                 elif observed != target["expected_role"]:
@@ -318,6 +329,14 @@ class Broker:
             "status": "ok" if unhealthy == 0 and log_ready else "degraded",
             "targets": {"total": len(self.store.all_targets()), "unhealthy": unhealthy},
             "leases": self.store.lease_counts(subject),
+            "policy": {
+                "controllers": sorted(policy.controllers),
+                "roles": sorted(policy.roles, key=RANK.__getitem__),
+                "min_ttl_seconds": 1,
+                "max_ttl_seconds": policy.max_ttl_seconds,
+                "max_ttl": format_ttl(policy.max_ttl_seconds),
+                "allow_forever": policy.allow_forever,
+            },
             "audit": {
                 "latest_sequence": self.store.latest_audit_sequence(),
                 "log_path": str(self.store.audit_log),

@@ -118,8 +118,16 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"jab {__version__}")
     parser.add_argument("--config", type=Path, default=default_config_path())
     commands = parser.add_subparsers(dest="command", required=True)
+    role_help = {
+        "read": "Request read access (inspect status and models)",
+        "write": (
+            "Request write access (deploy, configure, and juju run actions; "
+            "not juju exec or juju ssh)"
+        ),
+        "admin": ("Request admin access (required for juju exec, juju ssh, and model permissions)"),
+    }
     for role, alias in (("read", "r"), ("write", "w"), ("admin", "a")):
-        request = commands.add_parser(role, aliases=[alias])
+        request = commands.add_parser(role, aliases=[alias], help=role_help[role])
         request.add_argument("model", nargs="?", help="controller:owner/model or owner/model")
         request.add_argument("ttl", nargs="?", help="Duration such as 5m or 1h")
         request.add_argument("--ttl", dest="ttl_option", help="Duration when using JUJU_MODEL")
@@ -132,7 +140,13 @@ def _parser() -> argparse.ArgumentParser:
     lease_display = leases.add_mutually_exclusive_group()
     lease_display.add_argument("--utc", action="store_true", help="Display times in UTC")
     lease_display.add_argument("--raw", action="store_true", help="Keep MCP epoch timestamps")
-    leases.add_argument("--recent-closed", type=int, default=0, metavar="N")
+    leases.add_argument(
+        "--recent-closed",
+        type=int,
+        default=0,
+        metavar="N",
+        help="Include up to 10 recently closed leases (0 to 10)",
+    )
     renew = commands.add_parser("renew")
     renew.add_argument("lease_id")
     renew.add_argument("ttl")

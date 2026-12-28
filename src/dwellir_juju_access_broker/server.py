@@ -119,16 +119,67 @@ def create_app(config: Config, store: Store, broker: Broker):
     )
 
     @mcp.tool(
-        description="Request a policy-bound Juju model access lease. No arbitrary Juju commands."
+        description=(
+            "Request a policy-bound Juju model access lease. No arbitrary Juju commands. "
+            "Juju model roles: read (inspect status and models), write (deploy, configure, "
+            "and run charm actions via juju run; does not permit juju exec or juju ssh), "
+            "admin (full model administration, including juju exec, juju ssh, and model "
+            "permissions). Call diagnostics to inspect your allowed controllers, roles, "
+            "and max_ttl."
+        )
     )
     async def request_access(
-        request_id: str,
-        controller: str,
-        recipient_user: str,
-        model: str,
-        role: str,
-        reason: str,
-        ttl: str | None,
+        request_id: Annotated[
+            str,
+            Field(
+                description=(
+                    "Caller-generated idempotency ID (8 to 80 letters, numbers, underscores, "
+                    "or hyphens)."
+                )
+            ),
+        ],
+        controller: Annotated[
+            str,
+            Field(description="Configured Juju controller alias (see diagnostics)."),
+        ],
+        recipient_user: Annotated[
+            str,
+            Field(
+                description=(
+                    "Exact registered Juju controller username receiving the grant, "
+                    "such as operator@external."
+                )
+            ),
+        ],
+        model: Annotated[
+            str,
+            Field(description="Exact owner/model name on the controller."),
+        ],
+        role: Annotated[
+            str,
+            Field(
+                description=(
+                    "Juju model role: read (status and inspection), write (deploy, configure, "
+                    "and juju run actions; not juju exec or juju ssh), or admin (required for "
+                    "juju exec, juju ssh, and managing model permissions)."
+                )
+            ),
+        ],
+        reason: Annotated[
+            str,
+            Field(description="Short audit reason for the lease (1 to 500 characters)."),
+        ],
+        ttl: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "Lease duration such as 30s, 5m, 1h, or 1d within your policy max_ttl "
+                    "(check diagnostics). Passing null requests an indefinite (non-expiring) "
+                    "lease, which is rejected unless your policy enables allow_forever; "
+                    "pass a finite duration for timed access."
+                )
+            ),
+        ],
     ) -> dict:
         subject, key_id = _identity()
         try:
@@ -155,7 +206,18 @@ def create_app(config: Config, store: Store, broker: Broker):
             raise _tool_error(str(exc)) from exc
 
     @mcp.tool(description="Extend one active timed lease within the caller's policy.")
-    async def renew_access(lease_id: str, ttl: str) -> dict:
+    async def renew_access(
+        lease_id: Annotated[str, Field(description="Active timed lease ID to extend.")],
+        ttl: Annotated[
+            str,
+            Field(
+                description=(
+                    "New finite duration from now, such as 5m, 30m, or 1h, within your "
+                    "policy max_ttl (check diagnostics)."
+                )
+            ),
+        ],
+    ) -> dict:
         subject, key_id = _identity()
         try:
             seconds = parse_ttl(ttl)
@@ -172,7 +234,9 @@ def create_app(config: Config, store: Store, broker: Broker):
             raise _tool_error(str(exc)) from exc
 
     @mcp.tool(description="Release one of the caller's leases and verify Juju revocation.")
-    async def release_access(lease_id: str) -> dict:
+    async def release_access(
+        lease_id: Annotated[str, Field(description="Lease ID to release.")],
+    ) -> dict:
         subject, key_id = _identity()
         try:
             return await asyncio.to_thread(
@@ -185,15 +249,38 @@ def create_app(config: Config, store: Store, broker: Broker):
             raise _tool_error(str(exc)) from exc
 
     @mcp.tool(description="List the caller's open leases and up to 10 recently closed leases.")
-    async def my_leases(recent_closed: int = 0) -> list[dict]:
+    async def my_leases(
+        recent_closed: Annotated[
+            int,
+            Field(
+                ge=0,
+                le=10,
+                description="Number of recently closed leases to include (0 to 10, default 0).",
+            ),
+        ] = 0,
+    ) -> list[dict]:
         subject, _ = _identity()
         try:
             return await asyncio.to_thread(broker.list_leases, subject, recent_closed)
         except ValueError as exc:
             raise _tool_error(str(exc)) from exc
 
-    @mcp.tool(description="Inspect broker health, controller access and optional model access.")
-    async def diagnostics(controller: str | None = None, model: str | None = None) -> dict:
+    @mcp.tool(
+        description=(
+            "Inspect broker health, your requester policy bounds (allowed controllers, "
+            "roles, max_ttl, and allow_forever), controller access, and optional model access."
+        )
+    )
+    async def diagnostics(
+        controller: Annotated[
+            str | None,
+            Field(description="Optional controller alias to inspect (defaults to all allowed)."),
+        ] = None,
+        model: Annotated[
+            str | None,
+            Field(description="Optional exact owner/model name (requires controller)."),
+        ] = None,
+    ) -> dict:
         subject, _ = _identity()
         try:
             return await asyncio.to_thread(broker.diagnostics, subject, controller, model)

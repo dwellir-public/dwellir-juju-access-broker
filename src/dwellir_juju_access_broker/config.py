@@ -10,6 +10,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from .duration import format_ttl
+
 CONTROLLER = re.compile(r"[a-z][a-z0-9-]*\Z")
 MODEL = re.compile(r"[A-Za-z0-9_.@-]+/[A-Za-z0-9_.-]+\Z")
 ROLES = frozenset({"read", "write", "admin"})
@@ -156,9 +158,17 @@ class Config:
             raise PermissionError("Model is outside requester policy")
         if ttl_seconds is None:
             if not policy.allow_forever:
-                raise PermissionError("Indefinite access is not allowed")
+                max_ttl = format_ttl(policy.max_ttl_seconds)
+                raise PermissionError(
+                    "Indefinite access (ttl=null) is not allowed for this requester; "
+                    f"specify a finite ttl up to {max_ttl} ({policy.max_ttl_seconds}s)"
+                )
         elif type(ttl_seconds) is not int or not 1 <= ttl_seconds <= policy.max_ttl_seconds:
-            raise PermissionError("Requested duration is outside requester policy")
+            max_ttl = format_ttl(policy.max_ttl_seconds)
+            raise PermissionError(
+                "Requested duration is outside requester policy "
+                f"(allowed: 1s to {max_ttl}, max {policy.max_ttl_seconds}s)"
+            )
         return policy
 
 

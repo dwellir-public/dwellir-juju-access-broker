@@ -262,3 +262,49 @@ def test_failed_reconciliation_keeps_worker_alive_and_degrades_health(tmp_path: 
                 break
             time.sleep(0.01)
         assert client.get("/healthz").status_code == 503
+
+
+def test_mcp_tool_schemas_document_ttl_roles_and_recent_closed_bounds(tmp_path: Path) -> None:
+    store = Store(tmp_path / "private" / "broker.sqlite3")
+    store.initialize()
+    policy = SubjectPolicy(
+        "operator",
+        frozenset({"*"}),
+        frozenset(),
+        frozenset({"example-controller"}),
+        ("example-controller:operator/example-model",),
+        frozenset({"read", "write"}),
+        3600,
+    )
+    config = Config(
+        database=store.path,
+        juju_bin=Path("/snap/bin/juju"),
+        host="127.0.0.1",
+        port=8765,
+        resource_url="http://127.0.0.1:8765/mcp",
+        reconcile_seconds=30,
+        controllers={"example-controller": ControllerConfig("example-controller", tmp_path)},
+        subjects={"operator": policy},
+        blacklist_names=(),
+        blacklist_uuids=frozenset(),
+    )
+    _, token = store.create_key("operator", "operator-client")
+    app = create_app(config, store, Broker(config, store, EmptyJuju()))
+    headers = {
+        "Accept": "application/json, text/event-stream",
+        "Authorization": f"Bearer {token}",
+    }
+    with TestClient(app, base_url="http://127.0.0.1:8765") as client:
+        response = client.post(
+            "/mcp",
+            json={"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}},
+            headers=headers,
+        )
+    assert response.status_code == 200
+    tools = {tool["name"]: tool for tool in response.json()["result"]["tools"]}
+    request_props = tools["request_access"]["inputSchema"]["properties"]
+    assert "indefinite" in request_props["ttl"]["description"].lower()
+    assert "juju exec" in request_props["role"]["description"]
+    recent_closed = tools["my_leases"]["inputSchema"]["properties"]["recent_closed"]
+    assert recent_closed["minimum"] == 0
+    assert recent_closed["maximum"] == 10

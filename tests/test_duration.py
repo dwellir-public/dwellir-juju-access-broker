@@ -2,7 +2,7 @@
 
 import pytest
 
-from dwellir_juju_access_broker.duration import parse_ttl
+from dwellir_juju_access_broker.duration import format_ttl, parse_ttl
 
 
 @pytest.mark.parametrize(
@@ -17,3 +17,13 @@ def test_duration_units(value: str | None, expected: int | None) -> None:
 def test_invalid_duration(value: str) -> None:
     with pytest.raises(ValueError, match="ttl must use"):
         parse_ttl(value)
+
+
+@pytest.mark.parametrize(
+    ("seconds", "expected"),
+    [(1, "1s"), (45, "45s"), (300, "5m"), (5400, "90m"), (3600, "1h"), (7200, "2h"), (86400, "1d")],
+)
+def test_format_ttl_round_trips_through_parse_ttl(seconds: int, expected: str) -> None:
+    formatted = format_ttl(seconds)
+    assert formatted == expected
+    assert parse_ttl(formatted) == seconds

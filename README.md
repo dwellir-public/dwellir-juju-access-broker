@@ -69,6 +69,16 @@ juju status -m 'controller:owner/model'
 
 Use `read`, `write`, or `admin` to select the model role. The aliases are `r`, `w`, and `a`. The recipient needs an existing Juju account with login access to the controller. `jab` uses the broker token for its own connection.
 
+Juju enforces what each model role permits:
+
+| Role | Typical Juju commands |
+| --- | --- |
+| `read` | Inspect model state (`juju status`, `juju models`, `juju show-unit`, `juju debug-log`). |
+| `write` | Deploy and configure applications, and run charm actions (`juju run`). Does not permit `juju exec` or `juju ssh`. |
+| `admin` | Full model administration, including arbitrary shell execution on units or machines (`juju exec`, `juju ssh`) and managing model permissions. |
+
+Run `jab diagnose` (or call the `diagnostics` MCP tool) to check your allowed controllers, roles, maximum lease duration (`max_ttl`), and whether indefinite leases (`allow_forever`) are permitted.
+
 - For an `owner/model` argument, set the controller with `--controller`, `JUJU_CONTROLLER`, or `defaults.controller`.
 - To omit the model argument, set `JUJU_MODEL` to an exact `owner/model` or `controller:owner/model`.
 - Set the recipient with `--recipient-user`, `JAB_RECIPIENT_USER`, or `defaults.recipient_user`.
@@ -238,7 +248,7 @@ the running process until its configuration is applied.
 - Run one broker process per database and Juju client directory. The private SQLite database stores key records, leases, target state, and an append-only audit table. Back up the database and forward the mirrored JSONL audit log to independent storage.
 - Monitor `/healthz`. The health endpoint can return HTTP 503 when grants need reconciliation or a sweep fails. The loopback `GET /metrics` endpoint exposes Prometheus counts for leases, targets, and audit events, plus the latest audit timestamp. The metrics omit subject, model, reason, key, and lease ID labels.
 - Use the audit JSONL for request details. `grant_verified` records the controller, model, recipient, requested and effective roles, reason, and expiry. `lease_denied` records policy and access conflicts. If the broker cannot check a model role, `access_verification_unavailable` records the request ID and Juju error; no lease or grant is issued. An operator with existing model access can use Juju directly. Otherwise, a model administrator or controller superuser must grant access manually. Older audit entries retain their original fields.
-- When a recipient already has access outside broker ownership, the request reports that recipient and role. Check `defaults.recipient_user`, `JAB_RECIPIENT_USER`, or `--recipient-user` if it is not the intended account. The broker does not replace existing grants; an administrator must review them before the broker can manage a lease.
+- When a recipient already has access outside broker ownership, the request reports that recipient and role. Check `defaults.recipient_user`, `JAB_RECIPIENT_USER`, or `--recipient-user` if it is not the intended account. The broker does not replace, modify, or elevate existing unmanaged grants; an administrator must handle a temporary grant directly or remove the unmanaged grant before the broker can manage a lease. When both a standing baseline grant and temporary elevation are managed as overlapping broker leases, releasing the higher lease automatically downgrades access back to the remaining active lease.
 - `server.audit_public_read` defaults to `false`. The charm enables it while a related local Alloy collector is running. It makes the audit directory and JSONL file locally readable with modes `0755` and `0644`. SQLite, keys, controller passwords, and Juju client data stay private.
 - If a grant or release times out, check `my_leases`, `diagnostics`, and the audit log for `grant_verified` or `release_verified`. The reconciliation worker retries pending operations. MCP lease history is limited to open leases and up to ten recent closures. The complete history is available in the private SQLite database.
 - If a model is removed while it has a lease, reconciliation checks its saved UUID against the controller's full model inventory. When the UUID is gone, the broker closes its leases and retires the target without issuing a Juju revoke. `lease_closed_model_removed` and `target_model_removed` identify this outcome in the audit log; `release_verified` is reserved for a verified role change. A controller outage or model rename keeps the target open for review.

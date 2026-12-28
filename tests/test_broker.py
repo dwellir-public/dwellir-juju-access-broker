@@ -328,6 +328,11 @@ def test_restart_retries_pending_grant_and_release(setup) -> None:
 
 def test_unmanaged_access_and_drift_are_never_overwritten(setup) -> None:
     broker, juju, store = setup
+    juju.roles["example-reader"] = "read"
+    with pytest.raises(ConflictError, match="will not elevate or modify unmanaged grants to write"):
+        request(broker, "elevate-unmanaged-001", role="write")
+    assert juju.roles["example-reader"] == "read"
+    assert store.all_targets() == []
     juju.roles["example-reader"] = "admin"
     with pytest.raises(ConflictError, match="outside broker ownership"):
         request(broker, "denied-001")
@@ -369,8 +374,10 @@ def test_controller_outage_does_not_clear_a_conflict(setup) -> None:
 
 def test_policy_denies_blacklist_controller_model_and_forever(setup) -> None:
     broker, juju, _ = setup
-    with pytest.raises(PermissionError, match="Indefinite"):
+    with pytest.raises(PermissionError, match=r"Indefinite.*1h \(3600s\)"):
         request(broker, "forever-001", ttl=None)
+    with pytest.raises(PermissionError, match=r"outside requester policy.*1s to 1h, max 3600s"):
+        request(broker, "too-long-001", ttl=7200)
     broker.config = replace(
         broker.config, blacklist_names=("example-controller:operator/example-model",)
     )
@@ -554,8 +561,21 @@ def test_background_reconcile_rotates_idle_targets_but_checks_active_leases(
 
 def test_diagnostics_reports_broker_access_and_lease_health(setup) -> None:
     broker, _, _ = setup
+    broker.config = replace(
+        broker.config,
+        missing_controller_denies=("example-controller:admin/controller", "other:admin/controller"),
+    )
     result = broker.diagnostics("example-reader", "example-controller", "operator/example-model")
     assert result["status"] == "ok"
+    assert result["policy"] == {
+        "controllers": ["example-controller"],
+        "roles": ["read", "write"],
+        "min_ttl_seconds": 1,
+        "max_ttl_seconds": 3600,
+        "max_ttl": "1h",
+        "allow_forever": False,
+    }
+    assert result["policy_defaults"] == ["example-controller:admin/controller"]
     assert result["controllers"][0]["controller_access"] == "superuser"
     assert result["controllers"][0]["model"]["broker_access"] == "none"
     assert result["audit"]["log_writable"] is True

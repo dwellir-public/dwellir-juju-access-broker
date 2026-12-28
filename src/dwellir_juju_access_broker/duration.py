@@ -15,3 +15,11 @@ def parse_ttl(value: str | None) -> int | None:
     if not isinstance(value, str) or (match := DURATION.fullmatch(value)) is None:
         raise ValueError("ttl must use a positive duration such as 30s, 5m, 2h or 1d")
     return int(match.group(1)) * SECONDS[match.group(2)]
+
+
+def format_ttl(seconds: int) -> str:
+    """Render a positive whole-second duration using the largest exact unit."""
+    for suffix, unit in (("d", 86400), ("h", 3600), ("m", 60)):
+        if seconds % unit == 0:
+            return f"{seconds // unit}{suffix}"
+    return f"{seconds}s"

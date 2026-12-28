@@ -24,9 +24,21 @@ def _parser() -> argparse.ArgumentParser:
     request.add_argument("--controller", required=True)
     request.add_argument("--recipient-user", required=True)
     request.add_argument("--model", required=True)
-    request.add_argument("--role", required=True, choices=("read", "write", "admin"))
+    request.add_argument(
+        "--role",
+        required=True,
+        choices=("read", "write", "admin"),
+        help=(
+            "Juju model role: read, write (deploy, configure, and juju run actions; "
+            "not juju exec or juju ssh), or admin (required for juju exec and juju ssh)"
+        ),
+    )
     request.add_argument("--ttl", default="5m")
-    request.add_argument("--forever", action="store_true")
+    request.add_argument(
+        "--forever",
+        action="store_true",
+        help="Request an indefinite lease (only when requester policy enables allow_forever)",
+    )
     request.add_argument("--reason", required=True)
     renew = commands.add_parser("renew")
     renew.add_argument("--lease-id", required=True)
@@ -34,7 +46,13 @@ def _parser() -> argparse.ArgumentParser:
     release = commands.add_parser("release")
     release.add_argument("--lease-id", required=True)
     leases = commands.add_parser("leases")
-    leases.add_argument("--recent-closed", type=int, default=0, metavar="N")
+    leases.add_argument(
+        "--recent-closed",
+        type=int,
+        default=0,
+        metavar="N",
+        help="Include up to 10 recently closed leases (0 to 10)",
+    )
     diagnose = commands.add_parser("diagnose")
     diagnose.add_argument("--controller")
     diagnose.add_argument("--model")

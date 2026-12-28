@@ -33,8 +33,9 @@ access; an unregistered or misspelled external name is refused. Policy also
 limits controller, model name pattern, role,
 lease duration, and optional indefinite access. Controller models, all
 `admin/*` models, and configured blacklists are denied. The `admin` grant role
-requires an explicit subject role; it allows the
-recipient to manage model permissions as well as workloads. Exact model UUIDs
+requires an explicit subject role; it allows the recipient to manage model
+permissions, run arbitrary shell commands on units or machines (`juju exec` and
+`juju ssh`), and manage workloads. Exact model UUIDs
 are recorded to prevent a model
 name from silently changing identity. Existing grants outside broker ownership
 and later out-of-band permission changes stop automated mutation.
@@ -50,7 +51,8 @@ The audit table is append-only to the application, not tamper-proof against
 the host administrator. Forward it to independent storage for stronger audit.
 The private JSONL logfile mirrors database audit events for local inspection;
 the two writes are not atomic, so SQLite remains authoritative. The diagnostic
-tool is read-only and scoped to controllers allowed by the caller's policy.
+tool is read-only and scoped to the caller's own policy bounds (allowed
+controllers, roles, and duration limits) and permitted controllers.
 When `[linear_feedback]` is enabled, `submit_feedback` requires an authenticated
 key, enforces a per-key hourly rate limit, stores free-text messages only in the
 private `0600` SQLite database (never in the audit JSONL file), and reads the
